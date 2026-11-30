@@ -35,6 +35,7 @@ thesis-tools/data_2050/extract_results/ on the Mac.
 Writes: thesis-tools/figures/8_2_1_capacity_generation.pdf (and .png)
         thesis-tools/figures/8_2_2_dr_per_group.pdf (and .png)
         thesis-tools/figures/8_2_2_dr_daily_profile.pdf (and .png)
+        thesis-tools/figures/8_2_2_dr_per_country.pdf (and .png)
         thesis-tools/tables/8_2_2_key_results.tex
         thesis-tools/tables/8_2_2_dr_per_country.tex
 
@@ -152,7 +153,7 @@ def dr_daily_profile():
 
 
 def dr_per_country():
-    """Shifted energy per country, share of demand, 2025 base and 2050 (table)."""
+    """Shifted energy per country, GWh and share of demand, 2025 base and 2050 (figure and table)."""
     print("8.2.2 DR per country")
     cols = {}
     for y, run in [("2025", DR25), ("2050", DR50)]:
@@ -162,6 +163,22 @@ def dr_per_country():
         cols[f"{y} [% of demand]"] = dr / dem * 100
     tab = pd.DataFrame(cols).sort_values("2050 [GWh]", ascending=False)
     tab.index.name = "Country"
+    # Figure: two panels with the same country order (by 2050 GWh), top = GWh,
+    # bottom = share of demand. Country codes are shown under both panels.
+    # Countries without DR data in both years are left out (they are still in the table).
+    fig_tab = tab[(tab["2025 [GWh]"] > 0) | (tab["2050 [GWh]"] > 0)]
+    fig, axes = ps.new_fig("tall", nrows=2, sharex=True, constrained_layout=True)
+    old = dict(ps.CASE_LABELS)
+    ps.CASE_LABELS.update(LABELS)
+    for ax, unit, ylabel in [(axes[0], "GWh", "Shifted energy [GWh]"),
+                             (axes[1], "% of demand", "Shifted energy [% of demand]")]:
+        d = pd.DataFrame({DR25: fig_tab[f"2025 [{unit}]"], DR50: fig_tab[f"2050 [{unit}]"]})
+        ps.grouped_bar(d, ax=ax, ylabel=ylabel, sort=False)
+        ax.tick_params(axis="x", labelbottom=True, labelrotation=0)
+    ps.CASE_LABELS.clear(); ps.CASE_LABELS.update(old)
+    axes[1].get_legend().remove()
+    ps.save_fig(fig, "8_2_2_dr_per_country", png=True)
+
     TABLE_DIR.mkdir(parents=True, exist_ok=True)
     ps.TABLE_DIR = TABLE_DIR
     ps.save_table(tab, "8_2_2_dr_per_country",
