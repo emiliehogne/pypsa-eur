@@ -30,6 +30,7 @@ thesis-tools/data/ i mappen skriptet kjøres fra:
 
     node_dispatch_choice.csv            hva som er valgt (leses av plottet)
     <run>/dispatch_<id>.csv             timeserier for hele året [MW], begge kjøringer
+    <run>/annual_<id>.csv               per carrier for året: produksjon, curtailment, CO2
     node_ranking_<land>.csv             bare med --level node
 
 <id> er landkoden (f.eks. DE) eller nodenavnet med _ for mellomrom.
@@ -146,11 +147,46 @@ def area_series(n: pypsa.Network, buses: pd.Index) -> pd.DataFrame:
     return out
 
 
+def annual_summary(n: pypsa.Network, buses: pd.Index) -> pd.DataFrame:
+    """Per carrier for hele året: produksjon, curtailment og CO2 for generatorene i området.
+
+    Curtailment = tilgjengelig (p_max_pu * p_nom_opt) - produsert, bare for generatorer med
+    tidsvarierende p_max_pu (vind, sol, elv). CO2 = produksjon / virkningsgrad * utslipps-
+    faktoren til carrier (t CO2 per MWh brensel), som i PyPSA sin CO2-grense.
+    """
+    w = n.snapshot_weightings.generators
+    gens = n.generators[n.generators.bus.isin(buses) & (n.generators.carrier != "load")]
+    p = n.generators_t.p.reindex(columns=gens.index, fill_value=0)
+    energy = p.mul(w, axis=0).sum()
+
+    pmax = n.generators_t.p_max_pu.reindex(columns=gens.index)
+    variable = pmax.columns[pmax.notna().all()]
+    avail = pmax[variable].mul(gens.p_nom_opt[variable], axis=1)
+    curtailed = (avail - p[variable]).clip(lower=0).mul(w, axis=0).sum()
+
+    co2_factor = gens.carrier.map(n.carriers.co2_emissions).fillna(0)
+    co2 = energy / gens.efficiency * co2_factor
+
+    df = pd.DataFrame({
+        "generation_TWh": energy.groupby(gens.carrier).sum() / 1e6,
+        "curtailment_TWh": curtailed.groupby(gens.carrier[variable]).sum() / 1e6,
+        "co2_Mt": co2.groupby(gens.carrier).sum() / 1e6,
+    }).fillna(0)
+    return df
+
+
 def write(n: pypsa.Network, buses: pd.Index, ident: str, run: str) -> pd.DataFrame:
     df = area_series(n, buses)
     path = OUT / run / f"dispatch_{ident}.csv"
     path.parent.mkdir(parents=True, exist_ok=True)
     df.round(3).to_csv(path)
+    print(f"    skrevet: {path}")
+
+    annual = annual_summary(n, buses)
+    path = OUT / run / f"annual_{ident}.csv"
+    annual.round(4).to_csv(path)
+    print(f"    år: produksjon {annual.generation_TWh.sum():.1f} TWh, curtailment "
+          f"{annual.curtailment_TWh.sum():.2f} TWh, CO2 {annual.co2_Mt.sum():.2f} Mt")
     print(f"    skrevet: {path}")
     return df
 
