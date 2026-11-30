@@ -33,6 +33,8 @@ pypsa-eur, from the pypsa-eur folder):
 It writes thesis-tools/data/<run>/; move those four folders to
 thesis-tools/data_2050/extract_results/ on the Mac.
 Writes: thesis-tools/figures/8_2_1_capacity_generation.pdf (and .png)
+        thesis-tools/tables/8_2_1_capacity.tex            (tab:capacity_2050)
+        thesis-tools/tables/8_2_1_text_numbers.txt        (every number in the 8.2.1 text)
         thesis-tools/figures/8_2_2_dr_per_group.pdf (and .png)
         thesis-tools/figures/8_2_2_dr_daily_profile.pdf (and .png)
         thesis-tools/figures/8_2_2_dr_per_country.pdf (and .png)
@@ -40,9 +42,8 @@ Writes: thesis-tools/figures/8_2_1_capacity_generation.pdf (and .png)
         thesis-tools/tables/8_2_2_dr_per_country.tex
 
 Storage capacity is electric output: pumped hydro, battery discharger times
-BATTERY_DISCHARGER_EFF and fuel cell times FUEL_CELL_EFF. Both efficiencies are
-checked in EU150_2050_expansion_nodr (n.links.efficiency: "battery discharger"
-0.98, "H2 Fuel Cell" 0.5).
+BATTERY_DISCHARGER_EFF (= battery charger capacity, see the constants below) and
+fuel cell times FUEL_CELL_EFF.
 """
 
 import sys
@@ -60,8 +61,13 @@ TABLE_DIR = Path("thesis-tools/tables")
 DR25, NODR25 = ps.BASE, ps.NODR                      # 2025 base with and without DR
 DR50, NODR50 = "EU150_2050_ops_dr", "EU150_2050_ops_nodr"
 LABELS = {DR25: "2025 (base)", DR50: "2050"}
-FUEL_CELL_EFF = 0.5  # electric output per MW hydrogen input, checked in the 2050 network
-BATTERY_DISCHARGER_EFF = 0.98  # electric output per MW from the battery, checked in the 2050 network
+FUEL_CELL_EFF = 0.5  # electric output per MW hydrogen input ("H2 Fuel Cell" efficiency in the 2050 network)
+# Battery charger and discharger each have the square root of the "battery inverter"
+# round-trip efficiency (0.96 in the 2050 costs), see add_electricity.py (attach_stores,
+# roundtrip_correction 0.5). solve_network.py adds the constraint
+# p_nom(charger) = efficiency * p_nom(discharger), so the electric output capacity of
+# the batteries equals the charger capacity. This is asserted in capacity_and_generation().
+BATTERY_DISCHARGER_EFF = 0.96 ** 0.5
 YEARS = {"2025": "2025", "2050": "2050"}
 
 
@@ -77,6 +83,7 @@ def capacity_and_generation():
         s = gen.copy()
         links = c[c.component == "Link"].set_index("carrier").opt
         s["battery"] = links.get("battery discharger", 0.0) * BATTERY_DISCHARGER_EFF
+        assert abs(s["battery"] - links.get("battery charger", 0.0)) < 1e-3, (y, "battery power")
         s["H2"] = links.get("H2 Fuel Cell", 0.0) * FUEL_CELL_EFF
         return s
 
@@ -110,6 +117,172 @@ def capacity_and_generation():
     fig.legend(h[::-1], l[::-1], loc="center left", bbox_to_anchor=(1.0, 0.5))
     ps.save_fig(fig, "8_2_1_capacity_generation", png=True)
     return caps, gen
+
+
+def capacity_table():
+    """tab:capacity_2050 in 8.2.1: installed capacity 2025 vs 2050 (written by hand
+    in the same style as the other tables in Analysis.tex: threeparttable, [H]).
+    2025 = EU150_w13_base_nodr, 2050 = EU150_2050_expansion_nodr (opt capacities)."""
+    print("8.2.1 capacity table")
+    cap = pd.read_csv(DATA / "capacities.csv")
+    cap["run"] = cap.run.astype(str)
+    c = cap.pivot_table(index="carrier", columns="run", values="opt", aggfunc="sum").fillna(0)
+    tr = pd.read_csv(DATA / "transmission.csv")
+    tr["run"] = tr.run.astype(str)
+    tw = tr.groupby("run").opt_TWkm.sum()
+
+    def tot(carriers, y):
+        return sum(c.at[k, y] for k in carriers if k in c.index)
+
+    groups = [
+        ("Onshore wind", "GW", ["onwind"], "", True),
+        ("Offshore wind", "GW", ["offwind-ac", "offwind-dc", "offwind-float"], "\\tnote{a}", True),
+        ("Solar", "GW", ["solar", "solar-hsat"], "\\tnote{b}", True),
+        ("Hydro (reservoir and run-of-river)", "GW", ["hydro", "ror"], "", True),
+        ("Nuclear", "GW", ["nuclear"], "", True),
+        ("Biomass", "GW", ["biomass"], "", True),
+        ("Waste and geothermal", "GW", ["waste", "geothermal"], "", True),
+        ("Fossil", "GW", ["CCGT", "OCGT", "coal", "lignite", "oil"], "\\tnote{c}", True),
+        (None,),
+        ("Pumped hydro", "GW", ["PHS"], "", True),
+        ("Battery, power", "GW", ["battery charger"], "\\tnote{d}", False),
+        ("Battery, energy", "GWh", ["battery"], "\\tnote{d}", False),
+        ("Electrolysis", "GW", ["H2 Electrolysis"], "\\tnote{d}", False),
+        ("Fuel cell, electric", "GW", ["H2 Fuel Cell"], "\\tnote{d,e}", False),
+        ("Hydrogen storage", "TWh", ["H2"], "\\tnote{d}", False),
+        (None,),
+    ]
+    # carriers that are built but too small to report must really be zero
+    assert c.at["offwind-float", "2050"] < 1e-3 and c.at["solar-hsat", "2050"] < 1e-3
+
+    def r(x):
+        return f"{x:,.1f}".replace(",", "\\,")
+
+    lines = []
+    for g in groups:
+        if g[0] is None:
+            lines.append("    \\addlinespace")
+            continue
+        name, unit, carriers, note, in_2025 = g
+        vals = []
+        for y in ["2025", "2050"]:
+            v = tot(carriers, y)
+            if name == "Fuel cell, electric":
+                v *= FUEL_CELL_EFF
+            if name == "Hydrogen storage":
+                v /= 1e3
+            vals.append(r(v) if (in_2025 or y == "2050") else "--")
+        lines.append(f"    {name}{note} & {unit} & {vals[0]} & {vals[1]} \\\\")
+    lines.append(f"    Transmission (AC lines and DC links) & TW\\,km & {r(tw['2025'])} & {r(tw['2050'])} \\\\")
+    fc_in = c.at["H2 Fuel Cell", "2050"]
+    tex = "\n".join([
+        "\\begin{table}[H]",
+        "  \\centering",
+        "  \\begin{threeparttable}",
+        "  \\caption{Installed capacity in the 2025 system and in the 2050 system found by capacity expansion.}",
+        "  \\label{tab:capacity_2050}",
+        "  \\begin{tabular}{llrr}",
+        "    \\toprule",
+        "    Technology & Unit & 2025 & 2050 \\\\",
+        "    \\midrule",
+        *lines,
+        "    \\bottomrule",
+        "  \\end{tabular}",
+        "  \\begin{tablenotes}\\footnotesize",
+        "    \\item[a] AC- and DC-connected. No floating offshore wind is built.",
+        "    \\item[b] No single-axis tracking solar is built.",
+        "    \\item[c] Kept in the system, but cannot produce because of the CO$_2$ cap.",
+        "    \\item[d] No battery or hydrogen storage is included in the 2025 runs.",
+        f"    \\item[e] Electric output, calculated from {r(fc_in)}\\,GW of hydrogen input and the fuel cell efficiency of {FUEL_CELL_EFF*100:.0f}\\,\\% used in the model.",
+        "  \\end{tablenotes}",
+        "  \\end{threeparttable}",
+        "\\end{table}",
+        "",
+    ])
+    TABLE_DIR.mkdir(parents=True, exist_ok=True)
+    (TABLE_DIR / "8_2_1_capacity.tex").write_text(tex)
+
+
+def text_numbers_8_2_1():
+    """All numbers used in the text of 8.2.1, written to
+    thesis-tools/tables/8_2_1_text_numbers.txt so they can be checked."""
+    print("8.2.1 numbers in the text")
+    cap = pd.read_csv(DATA / "capacities.csv")
+    cap["run"] = cap.run.astype(str)
+    c = cap.pivot_table(index="carrier", columns="run", values="opt", aggfunc="sum").fillna(0)
+    g = pd.read_csv(DATA / "generation.csv")
+    gen = g.pivot_table(index="carrier", columns="run", values="generation_TWh").fillna(0)
+    curt = g.pivot_table(index="carrier", columns="run", values="curtailment_TWh").fillna(0)
+    sto = pd.read_csv(DATA / "storage_use.csv").pivot_table(
+        index="carrier", columns="run", values="energy_in_TWh")
+    tr = pd.read_csv(DATA / "transmission.csv")
+    tr["run"] = tr.run.astype(str)
+    tr = tr.set_index(["run", "type"])
+
+    storage_out = ["PHS", "battery discharger", "H2 Fuel Cell"]
+    wind = ["onwind", "offwind-ac", "offwind-dc", "offwind-float"]
+    solar = ["solar", "solar-hsat"]
+    vre = wind + solar
+    out = []
+
+    def add(text, value, d=1, unit=""):
+        out.append(f"{text}: {value:,.{d}f} {unit}".rstrip())
+
+    for y in ["2025", "2050"]:
+        run = f"{y}_nodr"
+        prim = gen[run].drop(storage_out, errors="ignore")
+        total = prim.sum()
+        out.append(f"--- {y}, run without DR")
+        add("Total primary generation (excl. storage output)", total, 1, "TWh")
+        add("Share wind + solar", 100 * prim[vre].sum() / total, 1, "%")
+        add("Share solar", 100 * prim[solar].sum() / total, 1, "%")
+        add("Share wind", 100 * prim[wind].sum() / total, 1, "%")
+        add("Share hydro (reservoir + ror)", 100 * prim[["hydro", "ror"]].sum() / total, 1, "%")
+        add("Share nuclear", 100 * prim["nuclear"] / total, 1, "%")
+        add("Share biomass", 100 * prim["biomass"] / total, 1, "%")
+        add("Nuclear generation", prim["nuclear"], 1, "TWh")
+        cv = curt.loc[vre, run].sum()
+        add("Curtailed wind + solar", cv, 1, "TWh")
+        add("Curtailed share of available wind + solar", 100 * cv / (prim[vre].sum() + cv), 1, "%")
+        add("Curtailed solar", curt.loc[solar, run].sum(), 1, "TWh")
+        add("Curtailed onshore wind", curt.at["onwind", run], 1, "TWh")
+        add("Curtailed offshore wind", curt.loc[["offwind-ac", "offwind-dc", "offwind-float"], run].sum(), 1, "TWh")
+
+    out.append("--- 2050 storage (capacity expansion, used in both ops runs)")
+    bat_p = c.at["battery charger", "2050"]
+    bat_dis = c.at["battery discharger", "2050"]
+    bat_e = c.at["battery", "2050"]
+    add("Battery power, electric (= charger p_nom)", bat_p, 1, "GW")
+    add("Battery energy", bat_e, 1, "GWh")
+    add("Battery hours at full discharge (energy / discharger p_nom)", bat_e / bat_dis, 2, "h")
+    add("Battery hours at full charge (energy / (charger p_nom * eff))", bat_e / (bat_p * BATTERY_DISCHARGER_EFF), 2, "h")
+    add("Battery charging over the year, without DR", sto.at["battery charger", "2050_nodr"], 1, "TWh")
+    prim50 = gen["2050_nodr"].drop(storage_out, errors="ignore").sum()
+    add("  as share of primary generation", 100 * sto.at["battery charger", "2050_nodr"] / prim50, 1, "%")
+    add("Electrolysis (electric input)", c.at["H2 Electrolysis", "2050"], 1, "GW")
+    add("Fuel cell, H2 input", c.at["H2 Fuel Cell", "2050"], 1, "GW")
+    add("Fuel cell, electric output", c.at["H2 Fuel Cell", "2050"] * FUEL_CELL_EFF, 1, "GW")
+    add("Fuel cell electric / electrolysis", c.at["H2 Fuel Cell", "2050"] * FUEL_CELL_EFF / c.at["H2 Electrolysis", "2050"], 2, "")
+    add("Hydrogen storage", c.at["H2", "2050"] / 1e3, 1, "TWh")
+    add("H2 hours at full fuel cell output (storage / fuel cell H2 input)", c.at["H2", "2050"] / c.at["H2 Fuel Cell", "2050"], 0, "h")
+    add("  in weeks", c.at["H2", "2050"] / c.at["H2 Fuel Cell", "2050"] / 168, 1, "")
+    add("Electricity to electrolysis, without DR", sto.at["H2 Electrolysis", "2050_nodr"], 1, "TWh")
+    add("Electricity from fuel cells, without DR", gen.at["H2 Fuel Cell", "2050_nodr"], 1, "TWh")
+    fossil = ["CCGT", "OCGT", "coal", "lignite", "oil"]
+    add("Fossil capacity left in 2050", c.loc[fossil, "2050"].sum(), 1, "GW")
+
+    out.append("--- transmission (2025 = start of the expansion)")
+    for t in ["AC lines", "DC links"]:
+        a, b = tr.at[("2050", t), "start_TWkm"], tr.at[("2050", t), "opt_TWkm"]
+        add(f"{t} 2025 -> 2050", a, 2, "TW km"); add(f"  2050", b, 2, "TW km")
+        add(f"  increase", 100 * (b / a - 1), 1, "%")
+    a = tr.xs("2050").start_TWkm.sum(); b = tr.xs("2050").opt_TWkm.sum()
+    add("Total 2025", a, 1, "TW km"); add("Total 2050", b, 1, "TW km")
+    add("Total increase", 100 * (b / a - 1), 1, "%")
+
+    TABLE_DIR.mkdir(parents=True, exist_ok=True)
+    (TABLE_DIR / "8_2_1_text_numbers.txt").write_text("\n".join(out) + "\n")
+    return out
 
 
 # ------------------------------------------------------------------ 8.2.2
@@ -331,7 +504,9 @@ def key_results():
 if __name__ == "__main__":
     ps.apply_style()
     caps, gen = capacity_and_generation()
-    print(caps.round(0)); print(gen.round(0))
+    print(caps.round(1)); print(gen.round(1))
+    capacity_table()
+    print("\n".join(text_numbers_8_2_1()))
     print(dr_per_group().round(2))
     for k, p in dr_daily_profile().items():
         print(k, "max/min GW:", p.max().round(2).to_dict(), p.min().round(2).to_dict())
