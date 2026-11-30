@@ -181,9 +181,15 @@ def dr_per_country():
 
     TABLE_DIR.mkdir(parents=True, exist_ok=True)
     ps.TABLE_DIR = TABLE_DIR
-    ps.save_table(tab, "8_2_2_dr_per_country",
+    # Like Emilie's table in 8.1.3: only countries with DR data are listed
+    # (AL, BA, ME, MK, RS and XK have demand but no DR data, in both years).
+    ps.save_table(tab.dropna(how="all"), "8_2_2_dr_per_country",
                   caption="Shifted energy per country in the 2025 base case and in 2050.",
                   label="tab:dr_per_country_2050", decimals=1)
+    # [H] instead of [htbp], so the table stays where it is put in the text
+    # (with [htbp] LaTeX moves this long table to the page after the figure).
+    path = TABLE_DIR / "8_2_2_dr_per_country.tex"
+    path.write_text(path.read_text().replace("\\begin{table}[htbp]", "\\begin{table}[H]"))
     return tab
 
 
