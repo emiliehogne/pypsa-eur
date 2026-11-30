@@ -179,18 +179,64 @@ def dr_per_country():
     axes[1].get_legend().remove()
     ps.save_fig(fig, "8_2_2_dr_per_country", png=True)
 
-    TABLE_DIR.mkdir(parents=True, exist_ok=True)
-    ps.TABLE_DIR = TABLE_DIR
-    # Like Emilie's table in 8.1.3: only countries with DR data are listed
-    # (AL, BA, ME, MK, RS and XK have demand but no DR data, in both years).
-    ps.save_table(tab.dropna(how="all"), "8_2_2_dr_per_country",
-                  caption="Shifted energy per country in the 2025 base case and in 2050.",
-                  label="tab:dr_per_country_2050", decimals=1)
-    # [H] instead of [htbp], so the table stays where it is put in the text
-    # (with [htbp] LaTeX moves this long table to the page after the figure).
-    path = TABLE_DIR / "8_2_2_dr_per_country.tex"
-    path.write_text(path.read_text().replace("\\begin{table}[htbp]", "\\begin{table}[H]"))
+    country_table(tab)
     return tab
+
+
+def country_table(tab):
+    """Per-country table for 8.2.2: shifted energy (GWh), share of demand (%) and
+    value per shifted MWh (EUR/MWh), 2025 base and 2050. Same 28 countries as
+    Emilie's tab:dr_per_country (AL, BA, ME, MK, RS and XK have demand but no DR
+    data in either year, so they are left out). Sorted like the figure (2050 GWh).
+
+    Value per shifted MWh = sum_t price_t * (L_down_t - L_up_t) / sum_t L_down_t
+    per DR set, summed per country (dr_by_country.csv from extract_2050_results.py,
+    same method as Emilie's dr_value_per_mwh.py, and the 2025 column is identical
+    to her Value column). Written by hand (threeparttable, [H]) like the key
+    results table, since save_table cannot make grouped headers or footnotes."""
+    val = pd.read_csv(DATA / "dr_by_country.csv").pivot(
+        index="country", columns="run", values="value_per_MWh")
+    shifted = pd.read_csv(DATA / "dr_by_country.csv").pivot(
+        index="country", columns="run", values="shifted_MWh")
+    t = tab.dropna(how="all")
+    # cross-check: shifted energy per country is the same in both extractions
+    for y in ["2025", "2050"]:
+        diff = (shifted[f"{y}_dr"].reindex(t.index) / 1e3 - t[f"{y} [GWh]"]).abs().max()
+        assert diff < 1e-3, (y, "shifted per country differs", diff)
+
+    def r(x, d=1):
+        return f"{x:,.{d}f}".replace(",", "\\,")
+
+    lines = []
+    for c in t.index:
+        row = [r(t.at[c, "2025 [GWh]"]), r(t.at[c, "2050 [GWh]"]),
+               r(t.at[c, "2025 [% of demand]"]), r(t.at[c, "2050 [% of demand]"]),
+               r(val.at[c, "2025_dr"]), r(val.at[c, "2050_dr"])]
+        lines.append(f"    {c} & " + " & ".join(row) + " \\\\")
+    tex = "\n".join([
+        "\\begin{table}[H]",
+        "  \\centering",
+        "  \\begin{threeparttable}",
+        "  \\caption{Shifted energy, share of the annual demand and value per shifted MWh per country in the 2025 base case and in 2050.}",
+        "  \\label{tab:dr_per_country_2050}",
+        "  \\begin{tabular}{lrrrrrr}",
+        "    \\toprule",
+        "    Country & \\multicolumn{2}{c}{Shifted energy (GWh)} & \\multicolumn{2}{c}{Share of demand (\\%)} & \\multicolumn{2}{c}{Value (\\euro/MWh)\\tnote{a}} \\\\",
+        "    \\cmidrule(lr){2-3} \\cmidrule(lr){4-5} \\cmidrule(lr){6-7}",
+        "     & 2025 & 2050 & 2025 & 2050 & 2025 & 2050 \\\\",
+        "    \\midrule",
+        *lines,
+        "    \\bottomrule",
+        "  \\end{tabular}",
+        "  \\begin{tablenotes}\\footnotesize",
+        "    \\item[a] Nodal price multiplied by the load decrease minus the load increase, summed over the year and divided by the shifted energy (load decrease). Since the 2050 prices are not unique in the hours where all capacity is fully used, the 2050 values are less certain than the shifted energy.",
+        "  \\end{tablenotes}",
+        "  \\end{threeparttable}",
+        "\\end{table}",
+        "",
+    ])
+    TABLE_DIR.mkdir(parents=True, exist_ok=True)
+    (TABLE_DIR / "8_2_2_dr_per_country.tex").write_text(tex)
 
 
 def key_results():
