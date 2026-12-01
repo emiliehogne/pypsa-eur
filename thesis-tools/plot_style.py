@@ -139,12 +139,12 @@ def sequential(n: int, hue: str = "Blues") -> list:
 # ---------------------------------------------------------------------------
 # Stil
 # ---------------------------------------------------------------------------
-def apply_style(serif: bool = False) -> None:
-    """serif=True gir samme skrift som LaTeX-teksten. Standard er en ren sans-serif."""
+def apply_style() -> None:
+    """All tekst i figurene settes i Times New Roman (formler i STIX, som ligner Times)."""
     mpl.rcParams.update({
-        "font.family": "serif" if serif else "sans-serif",
-        "font.sans-serif": ["Helvetica", "Arial", "DejaVu Sans"],
-        "mathtext.fontset": "cm" if serif else "dejavusans",
+        "font.family": "serif",
+        "font.serif": ["Times New Roman", "Times", "STIXGeneral", "DejaVu Serif"],
+        "mathtext.fontset": "stix",
         "font.size": 9,
         "axes.titlesize": 9,
         "axes.labelsize": 9,
@@ -191,10 +191,13 @@ def save_fig(fig, name: str, png: bool = False) -> Path:
 
 
 def save_table(df: pd.DataFrame, name: str, caption: str, label: str,
-               decimals: int | dict = 1, index: bool = True) -> Path:
+               decimals: int | dict = 1, index: bool = True, resize: bool = False) -> Path:
     """Lagre som booktabs-tabell (.tex). Krever \\usepackage{booktabs} i Overleaf.
     Sett enhet i kolonnenavnet, f.eks. 'Total cost [M€]'."""
     TABLE_DIR.mkdir(parents=True, exist_ok=True)
+    if index and df.index.name:  # radnavn-overskriften på samme linje som kolonnenavnene
+        df = df.copy()
+        df.columns.name, df.index.name = df.index.name, None
     if isinstance(decimals, dict):
         fmt = {c: f"{{:,.{d}f}}" for c, d in decimals.items()}
     else:
@@ -205,6 +208,10 @@ def save_table(df: pd.DataFrame, name: str, caption: str, label: str,
     tex = styler.to_latex(hrules=True, caption=caption, label=label, position="htbp",
                   position_float="centering")
     tex = tex.replace("%", r"\%").replace("€", r"\euro{}")  # krever \usepackage{eurosym}
+    tex = tex.replace("Heating & hot", r"Heating \& hot").replace("Cold & pumps", r"Cold \& pumps")
+    if resize:  # skaler brede tabeller ned til tekstbredden
+        tex = tex.replace(r"\begin{tabular}", r"\resizebox{\textwidth}{!}{\begin{tabular}")
+        tex = tex.replace(r"\end{tabular}", r"\end{tabular}}")
     path = TABLE_DIR / f"{name}.tex"
     path.write_text(tex)
     return path
