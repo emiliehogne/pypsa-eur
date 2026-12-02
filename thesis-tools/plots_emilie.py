@@ -35,7 +35,7 @@ COST_LEVELS = {
     "EU150_w13_plow_smid_g_c12.4_dr": 12.4,
     "EU150_w13_plow_smid_g_c49.6_dr": 49.6,
 }
-VALUE_LEVELS = {"0.5×": 6.2, "1× (mean)": 12.4, "4×": 49.6}
+VALUE_LEVELS = {"0.5×": 6.2, "1× (DR value)": 12.4, "4×": 49.6}
 
 
 def have(run, f="summary.csv"):
@@ -207,7 +207,8 @@ def activation_cost():
     f = Path(f"thesis-tools/dr_value_per_mwh_{BASE}.csv")
     if f.exists():
         v = pd.read_csv(f)
-        ax = ps.histogram_with_levels(v.value_per_MWh, v.shifted_MWh, VALUE_LEVELS)
+        ax = ps.histogram_with_levels(v.value_per_MWh, v.shifted_MWh, VALUE_LEVELS,
+                                      xlabel="Hourly price difference [€/MWh]")
         ps.save_fig(ax.get_figure(), "8_1_8_value_per_mwh_hist", png=True)
     else:
         print(f"  mangler {f} (kjør dr_value_per_mwh.py på base), hopper over histogram")
