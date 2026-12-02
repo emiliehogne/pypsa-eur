@@ -33,7 +33,7 @@ pypsa-eur, from the pypsa-eur folder):
 It writes thesis-tools/data/<run>/; move those four folders to
 thesis-tools/data_2050/extract_results/ on the Mac.
 Writes: thesis-tools/figures/8_2_1_capacity_generation.pdf (and .png)
-        thesis-tools/tables/8_2_1_capacity.tex            (tab:capacity_2050, capacity and annual energy)
+        thesis-tools/tables/8_2_1_capacity.tex            (tab:capacity_2050)
         thesis-tools/tables/8_2_1_text_numbers.txt        (every number in the 8.2.1 text)
         thesis-tools/figures/8_2_2_dr_per_group.pdf (and .png)
         thesis-tools/figures/8_2_2_dr_daily_profile.pdf (and .png)
@@ -122,106 +122,80 @@ def capacity_and_generation():
 
 
 def capacity_table():
-    """tab:capacity_2050 in 8.2.1: installed capacity and annual energy, 2025 vs 2050,
-    runs without DR. One row per technology, so capacity and generation can be read
-    side by side (threeparttable). Placed with [!htb], not [H] or [htbp]: the table is too tall to fit
-    under the text on the same page. [H] leaves a half-empty page, and [htbp]
-    puts it alone on its own page. [!htb] puts it at the top of the next page with text under it.
-
-    Capacity: 2025 = EU150_w13_base_nodr, 2050 = EU150_2050_expansion_nodr (opt).
-    Energy: 2025_nodr and 2050_nodr runs (generation.csv, storage_use.csv).
-    Generation from pumped hydro, batteries and fuel cells is not counted in the
-    total, since it only moves electricity that is already produced. For storage
-    the energy columns give electricity charged / discharged."""
-    print("8.2.1 capacity and energy table")
+    """tab:capacity_2050 in 8.2.1: installed capacity 2025 vs 2050 (written by hand
+    in the same style as the other tables in Analysis.tex: threeparttable, [H]).
+    2025 = EU150_w13_base_nodr, 2050 = EU150_2050_expansion_nodr (opt capacities)."""
+    print("8.2.1 capacity table")
     cap = pd.read_csv(DATA / "capacities.csv")
     cap["run"] = cap.run.astype(str)
     c = cap.pivot_table(index="carrier", columns="run", values="opt", aggfunc="sum").fillna(0)
     tr = pd.read_csv(DATA / "transmission.csv")
     tr["run"] = tr.run.astype(str)
     tw = tr.groupby("run").opt_TWkm.sum()
-    g = pd.read_csv(DATA / "generation.csv")
-    gen = g.pivot_table(index="carrier", columns="run", values="generation_TWh").fillna(0)
-    curt = g.pivot_table(index="carrier", columns="run", values="curtailment_TWh").fillna(0)
-    sto = pd.read_csv(DATA / "storage_use.csv").pivot_table(
-        index="carrier", columns="run", values="energy_in_TWh")
+
+    def tot(carriers, y):
+        return sum(c.at[k, y] for k in carriers if k in c.index)
+
+    groups = [
+        ("Onshore wind", "GW", ["onwind"], "", True),
+        ("Offshore wind", "GW", ["offwind-ac", "offwind-dc", "offwind-float"], "\\tnote{a}", True),
+        ("Solar", "GW", ["solar", "solar-hsat"], "\\tnote{b}", True),
+        ("Hydro (reservoir and run-of-river)", "GW", ["hydro", "ror"], "", True),
+        ("Nuclear", "GW", ["nuclear"], "", True),
+        ("Biomass", "GW", ["biomass"], "", True),
+        ("Waste and geothermal", "GW", ["waste", "geothermal"], "", True),
+        ("Fossil", "GW", ["CCGT", "OCGT", "coal", "lignite", "oil"], "\\tnote{c}", True),
+        (None,),
+        ("Pumped hydro", "GW", ["PHS"], "", True),
+        ("Battery, power", "GW", ["battery charger"], "\\tnote{d}", False),
+        ("Battery, energy", "GWh", ["battery"], "\\tnote{d}", False),
+        ("Electrolysis", "GW", ["H2 Electrolysis"], "\\tnote{d}", False),
+        ("Fuel cell, electric", "GW", ["H2 Fuel Cell"], "\\tnote{d,e}", False),
+        ("Hydrogen storage", "TWh", ["H2"], "\\tnote{d}", False),
+        (None,),
+    ]
     # carriers that are built but too small to report must really be zero
     assert c.at["offwind-float", "2050"] < 1e-3 and c.at["solar-hsat", "2050"] < 1e-3
 
-    def r(x, d=1):
-        return f"{x:,.{d}f}".replace(",", "\\,")
+    def r(x):
+        return f"{x:,.1f}".replace(",", "\\,")
 
-    def capv(carriers, y, scale=1.0):
-        return sum(c.at[k, y] for k in carriers if k in c.index) * scale
-
-    def genv(carriers, y):
-        return gen.reindex(carriers, fill_value=0)[f"{y}_nodr"].sum()
-
-    gen_groups = [
-        ("Onshore wind", ["onwind"], ""),
-        ("Offshore wind", ["offwind-ac", "offwind-dc", "offwind-float"], ""),
-        ("Solar", ["solar", "solar-hsat"], ""),
-        ("Hydro (reservoir and run-of-river)", ["hydro", "ror"], ""),
-        ("Nuclear", ["nuclear"], ""),
-        ("Biomass", ["biomass"], ""),
-        ("Waste and geothermal", ["waste", "geothermal"], ""),
-        ("Fossil", ["CCGT", "OCGT", "coal", "lignite", "oil"], ""),
-    ]
-    vre = ["onwind", "offwind-ac", "offwind-dc", "offwind-float", "solar", "solar-hsat"]
     lines = []
-    tot = {"2025": 0.0, "2050": 0.0}
-    for name, carriers, note in gen_groups:
-        cells = [r(capv(carriers, y)) for y in ["2025", "2050"]]
-        cells += [r(genv(carriers, y)) for y in ["2025", "2050"]]
-        for y in tot:
-            tot[y] += genv(carriers, y)
-        lines.append(f"    {name}{note} & " + " & ".join(cells) + " \\\\")
-    lines.append(f"    Total generation & & & {r(tot['2025'])} & {r(tot['2050'])} \\\\")
-
-    def curt_cell(y):
-        cv = curt.loc[vre, f"{y}_nodr"].sum()
-        share = 100 * cv / (gen.loc[vre, f"{y}_nodr"].sum() + cv)
-        return f"{r(cv)} ({r(share)}\\,\\%)"
-    lines.append(f"    Curtailed wind and solar (share of available) & & & {curt_cell('2025')} & {curt_cell('2050')} \\\\")
-    lines.append("    \\addlinespace")
-
-    def io(charge_carrier, out_carrier, y):
-        if charge_carrier not in sto.index or pd.isna(sto.at[charge_carrier, f"{y}_nodr"]):
-            return "--"
-        return f"{r(sto.at[charge_carrier, f'{y}_nodr'])} / {r(gen.at[out_carrier, f'{y}_nodr'])}"
-
-    lines.append(f"    Pumped hydro\\tnote{{a}} & {r(capv(['PHS'], '2025'))} & {r(capv(['PHS'], '2050'))}"
-                 f" & {io('PHS (charging)', 'PHS', '2025')} & {io('PHS (charging)', 'PHS', '2050')} \\\\")
-    lines.append(f"    Battery\\tnote{{a,b}} & -- & {r(capv(['battery charger'], '2050'))}"
-                 f" & -- & {io('battery charger', 'battery discharger', '2050')} \\\\")
-    lines.append(f"    Battery storage (GWh)\\tnote{{b}} & -- & {r(capv(['battery'], '2050'))} & & \\\\")
-    lines.append(f"    Electrolysis\\tnote{{a,b}} & -- & {r(capv(['H2 Electrolysis'], '2050'))}"
-                 f" & -- & {r(sto.at['H2 Electrolysis', '2050_nodr'])} \\\\")
-    lines.append(f"    Hydrogen storage (TWh)\\tnote{{b}} & -- & {r(capv(['H2'], '2050', 1e-3))} & & \\\\")
-    lines.append(f"    Fuel cell\\tnote{{a,b,c}} & -- & {r(capv(['H2 Fuel Cell'], '2050', FUEL_CELL_EFF))}"
-                 f" & -- & {r(gen.at['H2 Fuel Cell', '2050_nodr'])} \\\\")
-    lines.append("    \\addlinespace")
-    lines.append(f"    Transmission (TW\\,km) & {r(tw['2025'])} & {r(tw['2050'])} & & \\\\")
+    for g in groups:
+        if g[0] is None:
+            lines.append("    \\addlinespace")
+            continue
+        name, unit, carriers, note, in_2025 = g
+        vals = []
+        for y in ["2025", "2050"]:
+            v = tot(carriers, y)
+            if name == "Fuel cell, electric":
+                v *= FUEL_CELL_EFF
+            if name == "Hydrogen storage":
+                v /= 1e3
+            vals.append(r(v) if (in_2025 or y == "2050") else "--")
+        lines.append(f"    {name}{note} & {unit} & {vals[0]} & {vals[1]} \\\\")
+    lines.append(f"    Transmission (AC lines and DC links) & TW\\,km & {r(tw['2025'])} & {r(tw['2050'])} \\\\")
     fc_in = c.at["H2 Fuel Cell", "2050"]
     tex = "\n".join([
-        "\\begin{table}[!htb]",
+        "\\begin{table}[H]",
         "  \\centering",
         "  \\begin{threeparttable}",
-        "  \\caption{Installed capacity and annual electricity in the 2025 system and in the 2050 system found by capacity expansion, in the runs without demand response.}",
+        "  \\caption{Installed capacity in the 2025 system and in the 2050 system found by capacity expansion.}",
         "  \\label{tab:capacity_2050}",
-        "  \\begin{tabular}{lrrrr}",
+        "  \\begin{tabular}{llrr}",
         "    \\toprule",
-        "     & \\multicolumn{2}{c}{Capacity (GW)} & \\multicolumn{2}{c}{Generation (TWh)} \\\\",
-        "    \\cmidrule(lr){2-3} \\cmidrule(lr){4-5}",
-        "    Technology & 2025 & 2050 & 2025 & 2050 \\\\",
+        "    Technology & Unit & 2025 & 2050 \\\\",
         "    \\midrule",
         *lines,
         "    \\bottomrule",
         "  \\end{tabular}",
         "  \\begin{tablenotes}\\footnotesize",
-        "    \\item[a] For pumped hydro and batteries: electricity charged / discharged over the year. For electrolysis: electricity used. For fuel cells: electricity produced. This is not included in the total generation, since storage only moves electricity that has already been produced.",
-        "    \\item[b] No battery or hydrogen storage is included in the 2025 runs.",
-        f"    \\item[c] Electric capacity, calculated from {r(fc_in)}\\,GW of hydrogen input and the fuel cell efficiency of {FUEL_CELL_EFF*100:.0f}\\,\\% used in the model.",
+        "    \\item[a] AC- and DC-connected. No floating offshore wind is built.",
+        "    \\item[b] No single-axis tracking solar is built.",
+        "    \\item[c] Kept in the system, but cannot produce because of the CO$_2$ cap.",
+        "    \\item[d] No battery or hydrogen storage is included in the 2025 runs.",
+        f"    \\item[e] Electric output, calculated from {r(fc_in)}\\,GW of hydrogen input and the fuel cell efficiency of {FUEL_CELL_EFF*100:.0f}\\,\\% used in the model.",
         "  \\end{tablenotes}",
         "  \\end{threeparttable}",
         "\\end{table}",
@@ -486,9 +460,9 @@ def key_results():
             sto_pair("PHS (charging)", y),
         ]
     names = [
-        ("System cost without DR", "M\\euro"),
+        ("Operating cost without DR", "M\\euro"),
         ("DR cost saving", "M\\euro"),
-        ("DR cost saving, share of system cost", "\\%"),
+        ("DR cost saving, share of operating cost", "\\%"),
         ("Shifted energy", "TWh"),
         ("Saving per shifted MWh", "\\euro"),
         ("Maximum possible load decrease\\tnote{a}", "TWh"),
