@@ -47,6 +47,7 @@ SIZES = {
     "full": (TEXTWIDTH_IN, TEXTWIDTH_IN * 0.45),   # standard, hele bredden
     "tall": (TEXTWIDTH_IN, TEXTWIDTH_IN * 0.65),   # dispatch, mange land
     "half": (TEXTWIDTH_IN * 0.49, TEXTWIDTH_IN * 0.40),  # to side om side
+    "map": (TEXTWIDTH_IN, TEXTWIDTH_IN * 0.80),    # Europakart
 }
 
 # ---------------------------------------------------------------------------
@@ -106,6 +107,32 @@ DEVICE_NAMES = {
     "WM": "Washing machine", "DW": "Dishwasher", "TD": "Tumble dryer",
     "RF": "Refrigerator", "FR": "Freezer", "EV": "Electric vehicle", "AC": "Air conditioning",
 }
+
+# Fulle landnavn i figurer og tabeller (modellen bruker ISO-koder).
+COUNTRY_NAMES = {
+    "AL": "Albania", "AT": "Austria", "BA": "Bosnia and Herzegovina", "BE": "Belgium",
+    "BG": "Bulgaria", "CH": "Switzerland", "CZ": "Czechia", "DE": "Germany", "DK": "Denmark",
+    "EE": "Estonia", "ES": "Spain", "FI": "Finland", "FR": "France", "GB": "United Kingdom",
+    "GR": "Greece", "HR": "Croatia", "HU": "Hungary", "IE": "Ireland", "IT": "Italy",
+    "LT": "Lithuania", "LU": "Luxembourg", "LV": "Latvia", "ME": "Montenegro",
+    "MK": "North Macedonia", "NL": "Netherlands", "NO": "Norway", "PL": "Poland",
+    "PT": "Portugal", "RO": "Romania", "RS": "Serbia", "SE": "Sweden", "SI": "Slovenia",
+    "SK": "Slovakia", "XK": "Kosovo",
+}
+
+
+def country_names(index) -> list:
+    """['DE', 'FR'] -> ['Germany', 'France']. Ukjente koder beholdes."""
+    return [COUNTRY_NAMES.get(c, c) for c in index]
+
+
+# Landegrenser til kart: NUTS 2021 nivå 0 (lokalt i data/), BA og XK fra OSM.
+NUTS0_FILE = Path("data/eu_nuts2021/archive/2021-01-01/ref-nuts-2021-01m.geojson/"
+                  "NUTS_RG_01M_2021_3035_LEVL_0.geojson")
+OSM_ADM1 = "data/osm_boundaries/build/unknown/{}_adm1.geojson"
+MAP_CRS = "EPSG:3035"                     # LAEA Europe, flatetro
+MAP_BBOX = (-11.0, 34.5, 34.0, 71.5)      # lon/lat, kutter Kanariøyene, Azorene, Svalbard
+_SHAPES = None
 
 
 def dr_group(name: str) -> str:
@@ -377,6 +404,100 @@ def daily_profile(df: pd.DataFrame, ax=None, ylabel: str = "Net load shift [GW]"
     ax.set_xlabel("Hour of day")
     ax.set_ylabel(ylabel)
     ax.legend(loc="upper left", bbox_to_anchor=(1.01, 1))
+    return ax
+
+
+def country_shapes():
+    """GeoDataFrame med ett polygon per land (indeks = ISO-kode som i modellen), i MAP_CRS."""
+    global _SHAPES
+    if _SHAPES is None:
+        import geopandas as gpd
+        from shapely.geometry import box
+
+        nuts = gpd.read_file(NUTS0_FILE).to_crs(4326)
+        nuts["country"] = nuts.CNTR_CODE.replace({"EL": "GR", "UK": "GB"})
+        parts = [nuts[["country", "geometry"]]]
+        for c in ["BA", "XK"]:
+            f = Path(OSM_ADM1.format(c))
+            if f.exists():
+                parts.append(gpd.read_file(f).to_crs(4326).assign(country=c)[["country", "geometry"]])
+        g = pd.concat(parts).dissolve("country")
+        g = g.clip(box(*MAP_BBOX)).to_crs(MAP_CRS)
+        g["geometry"] = g.simplify(2000)  # 2 km, nok for en figur i tekstbredde
+        _SHAPES = g
+    return _SHAPES
+
+
+def country_map(share: pd.Series, absolute: pd.Series, ax=None,
+                share_label: str = "Shifted energy [% of demand]",
+                abs_label: str = "Shifted energy [GWh]", abs_ticks=None, cmap: str = "Blues",
+                circle_color: str = "#c2577a", circle_alpha: float = 0.55):
+    """Europakart: fargen viser share (f.eks. % av etterspørsel), sirkelen midt i
+    landet viser absolute (f.eks. TWh). Indeks = ISO-landkoder som i modellen.
+    Sirkelarealet er proporsjonalt med verdien."""
+    if ax is None:
+        _, ax = new_fig("map")
+    fig = ax.get_figure()
+    shapes = country_shapes()
+    shapes = shapes[shapes.index.isin(COUNTRY_NAMES)]  # bare land som er med i modellen
+    data = shapes.join(pd.DataFrame({"share": share, "abs": absolute}), how="left")
+    missing = sorted(set(share.index) - set(shapes.index))
+    if missing:
+        warnings.warn(f"Mangler landegrenser for {missing}")
+
+    cm = mpl.colors.LinearSegmentedColormap.from_list(
+        "seq", mpl.colormaps[cmap](np.linspace(0.12, 0.9, 256)))
+    norm = mpl.colors.Normalize(0, np.nanmax(data["share"]))
+    has = data["share"].notna()
+    data[~has].plot(ax=ax, color="#f0f0f0", edgecolor="white", linewidth=0.4)
+    data[has].plot(ax=ax, column="share", cmap=cm, norm=norm, edgecolor="white",
+                   linewidth=0.4)
+
+    # Sirkler midt i hvert land (største delpolygon, så øyer ikke trekker punktet ut i havet)
+    pts = data[data["abs"].notna()].geometry.apply(
+        lambda geom: max(getattr(geom, "geoms", [geom]), key=lambda p: p.area)
+        .representative_point())
+    vmax = np.nanmax(data["abs"])
+    smax = 380  # punkt^2 for største land
+
+    def size(v):
+        return np.asarray(v) / vmax * smax
+
+    face = mpl.colors.to_rgba(circle_color, circle_alpha)
+    edge = mpl.colors.to_rgba(circle_color)
+    ax.scatter([p.x for p in pts], [p.y for p in pts], s=size(data.loc[pts.index, "abs"]),
+               facecolor=face, edgecolor=edge, linewidth=0.8, zorder=3)
+
+    ax.set_axis_off()
+    ax.set_aspect("equal")
+    x0, y0, x1, y1 = data[has].total_bounds
+    pad = 0.03 * (x1 - x0)
+    ax.set_xlim(x0 - pad, x1 + pad)
+    ax.set_ylim(y0 - pad, y1 + pad)
+
+    # Fargeskala
+    cax = ax.inset_axes([0.02, 0.62, 0.025, 0.33])
+    cb = fig.colorbar(mpl.cm.ScalarMappable(norm=norm, cmap=cm), cax=cax)
+    cb.outline.set_visible(False)
+    cb.ax.tick_params(labelsize=8, length=0)
+    cb.set_label(share_label, fontsize=8)
+
+    # Størrelsesforklaring for sirklene
+    if abs_ticks is None:
+        # Tre runde referansestørrelser: liten, middels, omtrent største land
+        def nice(v):
+            e = 10 ** np.floor(np.log10(v))
+            return max(m for m in (1, 2, 2.5, 5, 10) if m * e <= v) * e
+        abs_ticks = sorted({nice(vmax * f) for f in (0.1, 0.35, 1.0)})
+    handles = [mpl.lines.Line2D([], [], ls="", marker="o", markersize=np.sqrt(size(t)),
+                                markerfacecolor=face, markeredgecolor=edge, markeredgewidth=0.8)
+               for t in abs_ticks]
+    labels = [f"{t:,.0f}" for t in abs_ticks]
+    if (~has).any():  # land i modellen uten DR (f.eks. Vest-Balkan)
+        handles.append(mpl.patches.Patch(facecolor="#f0f0f0", edgecolor="#d0d0d0", linewidth=0.4))
+        labels.append("No DR")
+    ax.legend(handles, labels, title=abs_label, loc="upper right",
+              labelspacing=1.1, borderpad=0.6, handletextpad=0.8, title_fontsize=8)
     return ax
 
 

@@ -75,6 +75,7 @@ def dr_per_country():
     else:
         print(f"  mangler {f}, tabellen får ingen verdikolonne")
     tab = tab.dropna(subset=["Base [%]"]).sort_values("Base [%]", ascending=False)
+    tab.index = ps.country_names(tab.index)
     tab.index.name = "Country"
     ps.save_table(tab, "8_1_3_dr_per_country", label="tab:dr_per_country", decimals=1,
                   caption="Shifted energy as share of national demand in the base case and with "
@@ -84,15 +85,23 @@ def dr_per_country():
     fig_df = pd.DataFrame({BASE: rows[BASE].pct})
     if EXTRA_COUNTRY_CASE in rows:
         fig_df[EXTRA_COUNTRY_CASE] = rows[EXTRA_COUNTRY_CASE].pct
-    ax = ps.grouped_bar(fig_df.dropna(), ylabel="Shifted energy [% of demand]")
+    fig_df = fig_df.dropna().sort_values(BASE, ascending=False)
+    fig_df.index = ps.country_names(fig_df.index)
+    ax = ps.grouped_bar(fig_df, ylabel="Shifted energy [% of demand]", sort=False)
     ps.save_fig(ax.get_figure(), "8_1_3_dr_per_country", png=True)
 
     # Figur: flyttet energi i TWh, base + ett case (sortert etter base)
     abs_df = pd.DataFrame({BASE: rows[BASE].GWh / 1e3})
     if EXTRA_COUNTRY_CASE in rows:
         abs_df[EXTRA_COUNTRY_CASE] = rows[EXTRA_COUNTRY_CASE].GWh / 1e3
-    ax = ps.grouped_bar(abs_df.dropna(), ylabel="Shifted energy [TWh]")
+    abs_df = abs_df.dropna().sort_values(BASE, ascending=False)
+    abs_df.index = ps.country_names(abs_df.index)
+    ax = ps.grouped_bar(abs_df, ylabel="Shifted energy [TWh]", sort=False)
     ps.save_fig(ax.get_figure(), "8_1_3_dr_per_country_twh", png=True)
+
+    # Kart (base): farge = % av etterspørsel, sirkel = TWh flyttet
+    ax = ps.country_map(rows[BASE].pct, rows[BASE].GWh)
+    ps.save_fig(ax.get_figure(), "8_1_3_dr_per_country_map", png=True)
 
 
 # ------------------------------------------------------------------ 8.1.4
