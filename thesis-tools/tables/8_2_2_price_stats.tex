@@ -1,19 +1,13 @@
 \begin{table}[H]
-  \centering
-  \caption{Hourly European electricity price in the 2025 base case and in 2050, without and with DR. The European price is the average of the nodal prices in each hour, weighted by the load at each node.}
-  \label{tab:price_stats_2050}
-  \begin{tabular}{llrrrr}
-    \toprule
-     & & \multicolumn{2}{c}{2025} & \multicolumn{2}{c}{2050} \\
-    \cmidrule(lr){3-4} \cmidrule(lr){5-6}
-     & Unit & Without DR & With DR & Without DR & With DR \\
-    \midrule
-    Mean & \euro/MWh & 73.4 & 73.4 & 85.2 & 31.2 \\
-    Median & \euro/MWh & 73.1 & 72.7 & 25.3 & 24.4 \\
-    Standard deviation & \euro/MWh & 14.3 & 13.8 & 204.5 & 25.7 \\
-    Highest hourly price & \euro/MWh & 105.1 & 104.6 & 3\,490.7 & 138.1 \\
-    Hours above 200\,\euro/MWh & h & 0 & 0 & 1\,185 & 0 \\
-    Hours below 1\,\euro/MWh & h & 0 & 0 & 87 & 89 \\
-    \bottomrule
-  \end{tabular}
+\centering
+\caption{Mean and standard deviation of the hourly European electricity price with and without DR, 2025 base case and 2050 [\euro{}/MWh]. The European price is the average of the nodal prices in each hour, weighted by the load at each node.}
+\label{tab:price_stats_2050}
+\begin{tabular}{lrrrr}
+\toprule
+Year & Mean w/o DR & Mean with DR & Std w/o DR & Std with DR \\
+\midrule
+    2025 & 73.4 & 73.4 & 14.3 & 13.8 \\
+    2050 & 85.2 & 31.2 & 204.5 & 25.7 \\
+\bottomrule
+\end{tabular}
 \end{table}

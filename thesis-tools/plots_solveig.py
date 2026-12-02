@@ -33,7 +33,7 @@ pypsa-eur, from the pypsa-eur folder):
 It writes thesis-tools/data/<run>/; move those four folders to
 thesis-tools/data_2050/extract_results/ on the Mac.
 Writes: thesis-tools/figures/8_2_1_capacity_generation.pdf (and .png)
-        thesis-tools/tables/8_2_1_capacity.tex            (tab:capacity_2050)
+        thesis-tools/tables/8_2_1_capacity.tex            (tab:capacity_2050, capacity and annual energy)
         thesis-tools/tables/8_2_1_text_numbers.txt        (every number in the 8.2.1 text)
         thesis-tools/figures/8_2_2_dr_per_group.pdf (and .png)
         thesis-tools/figures/8_2_2_dr_daily_profile.pdf (and .png)
@@ -122,80 +122,106 @@ def capacity_and_generation():
 
 
 def capacity_table():
-    """tab:capacity_2050 in 8.2.1: installed capacity 2025 vs 2050 (written by hand
-    in the same style as the other tables in Analysis.tex: threeparttable, [H]).
-    2025 = EU150_w13_base_nodr, 2050 = EU150_2050_expansion_nodr (opt capacities)."""
-    print("8.2.1 capacity table")
+    """tab:capacity_2050 in 8.2.1: installed capacity and annual energy, 2025 vs 2050,
+    runs without DR. One row per technology, so capacity and generation can be read
+    side by side (threeparttable). Placed with [!htb], not [H] or [htbp]: the table is too tall to fit
+    under the text on the same page. [H] leaves a half-empty page, and [htbp]
+    puts it alone on its own page. [!htb] puts it at the top of the next page with text under it.
+
+    Capacity: 2025 = EU150_w13_base_nodr, 2050 = EU150_2050_expansion_nodr (opt).
+    Energy: 2025_nodr and 2050_nodr runs (generation.csv, storage_use.csv).
+    Generation from pumped hydro, batteries and fuel cells is not counted in the
+    total, since it only moves electricity that is already produced. For storage
+    the energy columns give electricity charged / discharged."""
+    print("8.2.1 capacity and energy table")
     cap = pd.read_csv(DATA / "capacities.csv")
     cap["run"] = cap.run.astype(str)
     c = cap.pivot_table(index="carrier", columns="run", values="opt", aggfunc="sum").fillna(0)
     tr = pd.read_csv(DATA / "transmission.csv")
     tr["run"] = tr.run.astype(str)
     tw = tr.groupby("run").opt_TWkm.sum()
-
-    def tot(carriers, y):
-        return sum(c.at[k, y] for k in carriers if k in c.index)
-
-    groups = [
-        ("Onshore wind", "GW", ["onwind"], "", True),
-        ("Offshore wind", "GW", ["offwind-ac", "offwind-dc", "offwind-float"], "\\tnote{a}", True),
-        ("Solar", "GW", ["solar", "solar-hsat"], "\\tnote{b}", True),
-        ("Hydro (reservoir and run-of-river)", "GW", ["hydro", "ror"], "", True),
-        ("Nuclear", "GW", ["nuclear"], "", True),
-        ("Biomass", "GW", ["biomass"], "", True),
-        ("Waste and geothermal", "GW", ["waste", "geothermal"], "", True),
-        ("Fossil", "GW", ["CCGT", "OCGT", "coal", "lignite", "oil"], "\\tnote{c}", True),
-        (None,),
-        ("Pumped hydro", "GW", ["PHS"], "", True),
-        ("Battery, power", "GW", ["battery charger"], "\\tnote{d}", False),
-        ("Battery, energy", "GWh", ["battery"], "\\tnote{d}", False),
-        ("Electrolysis", "GW", ["H2 Electrolysis"], "\\tnote{d}", False),
-        ("Fuel cell, electric", "GW", ["H2 Fuel Cell"], "\\tnote{d,e}", False),
-        ("Hydrogen storage", "TWh", ["H2"], "\\tnote{d}", False),
-        (None,),
-    ]
+    g = pd.read_csv(DATA / "generation.csv")
+    gen = g.pivot_table(index="carrier", columns="run", values="generation_TWh").fillna(0)
+    curt = g.pivot_table(index="carrier", columns="run", values="curtailment_TWh").fillna(0)
+    sto = pd.read_csv(DATA / "storage_use.csv").pivot_table(
+        index="carrier", columns="run", values="energy_in_TWh")
     # carriers that are built but too small to report must really be zero
     assert c.at["offwind-float", "2050"] < 1e-3 and c.at["solar-hsat", "2050"] < 1e-3
 
-    def r(x):
-        return f"{x:,.1f}".replace(",", "\\,")
+    def r(x, d=1):
+        return f"{x:,.{d}f}".replace(",", "\\,")
 
+    def capv(carriers, y, scale=1.0):
+        return sum(c.at[k, y] for k in carriers if k in c.index) * scale
+
+    def genv(carriers, y):
+        return gen.reindex(carriers, fill_value=0)[f"{y}_nodr"].sum()
+
+    gen_groups = [
+        ("Onshore wind", ["onwind"], ""),
+        ("Offshore wind", ["offwind-ac", "offwind-dc", "offwind-float"], ""),
+        ("Solar", ["solar", "solar-hsat"], ""),
+        ("Hydro (reservoir and run-of-river)", ["hydro", "ror"], ""),
+        ("Nuclear", ["nuclear"], ""),
+        ("Biomass", ["biomass"], ""),
+        ("Waste and geothermal", ["waste", "geothermal"], ""),
+        ("Fossil", ["CCGT", "OCGT", "coal", "lignite", "oil"], ""),
+    ]
+    vre = ["onwind", "offwind-ac", "offwind-dc", "offwind-float", "solar", "solar-hsat"]
     lines = []
-    for g in groups:
-        if g[0] is None:
-            lines.append("    \\addlinespace")
-            continue
-        name, unit, carriers, note, in_2025 = g
-        vals = []
-        for y in ["2025", "2050"]:
-            v = tot(carriers, y)
-            if name == "Fuel cell, electric":
-                v *= FUEL_CELL_EFF
-            if name == "Hydrogen storage":
-                v /= 1e3
-            vals.append(r(v) if (in_2025 or y == "2050") else "--")
-        lines.append(f"    {name}{note} & {unit} & {vals[0]} & {vals[1]} \\\\")
-    lines.append(f"    Transmission (AC lines and DC links) & TW\\,km & {r(tw['2025'])} & {r(tw['2050'])} \\\\")
+    tot = {"2025": 0.0, "2050": 0.0}
+    for name, carriers, note in gen_groups:
+        cells = [r(capv(carriers, y)) for y in ["2025", "2050"]]
+        cells += [r(genv(carriers, y)) for y in ["2025", "2050"]]
+        for y in tot:
+            tot[y] += genv(carriers, y)
+        lines.append(f"    {name}{note} & " + " & ".join(cells) + " \\\\")
+    lines.append(f"    Total generation & & & {r(tot['2025'])} & {r(tot['2050'])} \\\\")
+
+    def curt_cell(y):
+        cv = curt.loc[vre, f"{y}_nodr"].sum()
+        share = 100 * cv / (gen.loc[vre, f"{y}_nodr"].sum() + cv)
+        return f"{r(cv)} ({r(share)}\\,\\%)"
+    lines.append(f"    Curtailed wind and solar (share of available) & & & {curt_cell('2025')} & {curt_cell('2050')} \\\\")
+    lines.append("    \\addlinespace")
+
+    def io(charge_carrier, out_carrier, y):
+        if charge_carrier not in sto.index or pd.isna(sto.at[charge_carrier, f"{y}_nodr"]):
+            return "--"
+        return f"{r(sto.at[charge_carrier, f'{y}_nodr'])} / {r(gen.at[out_carrier, f'{y}_nodr'])}"
+
+    lines.append(f"    Pumped hydro\\tnote{{a}} & {r(capv(['PHS'], '2025'))} & {r(capv(['PHS'], '2050'))}"
+                 f" & {io('PHS (charging)', 'PHS', '2025')} & {io('PHS (charging)', 'PHS', '2050')} \\\\")
+    lines.append(f"    Battery\\tnote{{a,b}} & -- & {r(capv(['battery charger'], '2050'))}"
+                 f" & -- & {io('battery charger', 'battery discharger', '2050')} \\\\")
+    lines.append(f"    Battery storage (GWh)\\tnote{{b}} & -- & {r(capv(['battery'], '2050'))} & & \\\\")
+    lines.append(f"    Electrolysis\\tnote{{a,b}} & -- & {r(capv(['H2 Electrolysis'], '2050'))}"
+                 f" & -- & {r(sto.at['H2 Electrolysis', '2050_nodr'])} \\\\")
+    lines.append(f"    Hydrogen storage (TWh)\\tnote{{b}} & -- & {r(capv(['H2'], '2050', 1e-3))} & & \\\\")
+    lines.append(f"    Fuel cell\\tnote{{a,b,c}} & -- & {r(capv(['H2 Fuel Cell'], '2050', FUEL_CELL_EFF))}"
+                 f" & -- & {r(gen.at['H2 Fuel Cell', '2050_nodr'])} \\\\")
+    lines.append("    \\addlinespace")
+    lines.append(f"    Transmission (TW\\,km) & {r(tw['2025'])} & {r(tw['2050'])} & & \\\\")
     fc_in = c.at["H2 Fuel Cell", "2050"]
     tex = "\n".join([
-        "\\begin{table}[H]",
+        "\\begin{table}[!htb]",
         "  \\centering",
         "  \\begin{threeparttable}",
-        "  \\caption{Installed capacity in the 2025 system and in the 2050 system found by capacity expansion.}",
+        "  \\caption{Installed capacity and annual electricity in the 2025 system and in the 2050 system found by capacity expansion, in the runs without demand response.}",
         "  \\label{tab:capacity_2050}",
-        "  \\begin{tabular}{llrr}",
+        "  \\begin{tabular}{lrrrr}",
         "    \\toprule",
-        "    Technology & Unit & 2025 & 2050 \\\\",
+        "     & \\multicolumn{2}{c}{Capacity (GW)} & \\multicolumn{2}{c}{Generation (TWh)} \\\\",
+        "    \\cmidrule(lr){2-3} \\cmidrule(lr){4-5}",
+        "    Technology & 2025 & 2050 & 2025 & 2050 \\\\",
         "    \\midrule",
         *lines,
         "    \\bottomrule",
         "  \\end{tabular}",
         "  \\begin{tablenotes}\\footnotesize",
-        "    \\item[a] AC- and DC-connected. No floating offshore wind is built.",
-        "    \\item[b] No single-axis tracking solar is built.",
-        "    \\item[c] Kept in the system, but cannot produce because of the CO$_2$ cap.",
-        "    \\item[d] No battery or hydrogen storage is included in the 2025 runs.",
-        f"    \\item[e] Electric output, calculated from {r(fc_in)}\\,GW of hydrogen input and the fuel cell efficiency of {FUEL_CELL_EFF*100:.0f}\\,\\% used in the model.",
+        "    \\item[a] For pumped hydro and batteries: electricity charged / discharged over the year. For electrolysis: electricity used. For fuel cells: electricity produced. This is not included in the total generation, since storage only moves electricity that has already been produced.",
+        "    \\item[b] No battery or hydrogen storage is included in the 2025 runs.",
+        f"    \\item[c] Electric capacity, calculated from {r(fc_in)}\\,GW of hydrogen input and the fuel cell efficiency of {FUEL_CELL_EFF*100:.0f}\\,\\% used in the model.",
         "  \\end{tablenotes}",
         "  \\end{threeparttable}",
         "\\end{table}",
@@ -389,7 +415,7 @@ def country_table(tab):
                r(val.at[c, "2025_dr"]), r(val.at[c, "2050_dr"])]
         lines.append(f"    {c} & " + " & ".join(row) + " \\\\")
     tex = "\n".join([
-        "\\begin{table}[H]",
+        "\\begin{table}[!htb]",
         "  \\centering",
         "  \\begin{threeparttable}",
         "  \\caption{Shifted energy, share of the annual demand and value per shifted MWh per country in the 2025 base case and in 2050.}",
@@ -415,84 +441,86 @@ def country_table(tab):
 
 
 def key_results():
-    """Main results 2025 vs 2050, written as a LaTeX table in the same style as
-    the handwritten tables in Analysis.tex (threeparttable, [H])."""
+    """tab:key_results_2050 in 8.2.2: main results 2025 vs 2050, with the same rows
+    and definitions as Karoline's tab:weather_results in 8.1.7, so that DR value is
+    measured in the same way as in 8.1. One extra row: change in battery charging
+    with DR (2050 only). The 2025 column equals the 2013 column there.
+
+    Daily price spread = mean over the days of the year of (highest - lowest)
+    European price that day, without DR. The European price is the load-weighted
+    average of the nodal prices (price_eu_hourly.csv). This reproduces 25.5 EUR/MWh
+    for 2025 (asserted below)."""
     print("8.2.2 key results table")
     sav = pd.read_csv(DATA / "savings.csv").set_index("year")
     sav.index = sav.index.astype(str)
-    grp = pd.read_csv(DATA / "dr_by_group.csv").groupby("run")[["shifted_MWh", "potential_down_MWh"]].sum()
+    tot = pd.read_csv(DATA / "totals.csv").set_index("run")
     g = pd.read_csv(DATA / "generation.csv")
     vre = ["onwind", "offwind-ac", "offwind-dc", "offwind-float", "solar", "solar-hsat"]
     curt = g[g.carrier.isin(vre)].groupby("run").curtailment_TWh.sum()
+    p = pd.read_csv(DATA / "price_eu_hourly.csv", index_col=0, parse_dates=True)
+    day = p.resample("D")
+    spread = (day.max() - day.min()).mean()
     sto = pd.read_csv(DATA / "storage_use.csv").pivot_table(
         index="carrier", columns="run", values="energy_in_TWh")
 
-    # cross-check against Emilie's extraction (same runs, other script)
+    # cross-checks against Emilie's extraction and Karoline's table (2013 column)
     for y, run in [("2025", DR25), ("2050", DR50)]:
         e = read_e(run, "summary.csv").iloc[0]
         assert abs(e.shifted_TWh - sav.at[y, "shifted_TWh"]) < 1e-3, (y, "shifted")
+    assert round(spread["2025_nodr"], 1) == 25.5
+    assert round(curt["2025_nodr"], 1) == 48.8
 
     def r(x, d=1):
-        return f"{x:,.{d}f}".replace(",", "\\,")
-
-    def pair(a, b, d=1):
-        return f"{r(a, d)} / {r(b, d)}"
-
-    def sto_pair(carrier, y):
-        if carrier not in sto.index or pd.isna(sto.at[carrier, f"{y}_nodr"]):
-            return "--"
-        return pair(sto.at[carrier, f"{y}_nodr"], sto.at[carrier, f"{y}_dr"])
+        s_ = f"{x:,.{d}f}".replace(",", "\\,")
+        return f"${s_}$" if x < 0 else s_
 
     v = {}
     for y in ["2025", "2050"]:
-        s = sav.loc[y]
+        s_ = sav.loc[y]
         v[y] = [
-            r(s.objective_nodr_MEUR),
-            r(s.saving_MEUR),
-            r(s.saving_pct_of_objective, 2),
-            r(s.shifted_TWh),
-            r(s.saving_per_MWh),
-            r(grp.at[f"{y}_dr", "potential_down_MWh"] / 1e6),
-            r(100 * grp.at[f"{y}_dr", "shifted_MWh"] / grp.at[f"{y}_dr", "potential_down_MWh"]),
-            pair(curt[f"{y}_nodr"], curt[f"{y}_dr"]),
-            sto_pair("battery charger", y),
-            sto_pair("H2 Electrolysis", y),
-            sto_pair("PHS (charging)", y),
+            r(s_.objective_nodr_MEUR),
+            r(s_.objective_dr_MEUR),
+            r(s_.saving_MEUR),
+            r(s_.saving_pct_of_objective, 2),
+            r(s_.shifted_TWh),
+            r(s_.saving_per_MWh),
+            r(tot.at[f"{y}_dr", "co2_Mt"] - tot.at[f"{y}_nodr", "co2_Mt"]),
+            r(curt[f"{y}_nodr"]),
+            r(curt[f"{y}_dr"] - curt[f"{y}_nodr"]),
+            ("--" if y == "2025" else r(sto.at["battery charger", f"{y}_dr"] - sto.at["battery charger", f"{y}_nodr"])),
+            r(spread[f"{y}_nodr"]),
         ]
     names = [
-        ("Operating cost without DR", "M\\euro"),
-        ("DR cost saving", "M\\euro"),
-        ("DR cost saving, share of operating cost", "\\%"),
-        ("Shifted energy", "TWh"),
-        ("Saving per shifted MWh", "\\euro"),
-        ("Maximum possible load decrease\\tnote{a}", "TWh"),
-        ("Share of the maximum used", "\\%"),
-        ("Curtailed wind and solar, without / with DR", "TWh"),
-        ("Battery charging, without / with DR\\tnote{b}", "TWh"),
-        ("Electricity to electrolysis, without / with DR\\tnote{b}", "TWh"),
-        ("Pumping in pumped hydro, without / with DR", "TWh"),
+        "System cost without DR (M\\euro)",
+        "System cost with DR (M\\euro)",
+        "Cost saving (M\\euro)",
+        "Cost saving (\\%)",
+        "Shifted energy (TWh)",
+        "Saving per shifted MWh (\\euro)",
+        "CO$_2$ change (Mt)\\tnote{a}",
+        "Curtailment without DR (TWh)",
+        "Curtailment change with DR (TWh)",
+        "Battery charging change with DR (TWh)\\tnote{b}",
+        "Daily price spread without DR (\\euro/MWh)\\tnote{c}",
     ]
-    lines = []
-    for i, (name, unit) in enumerate(names):
-        if i in (3, 7):
-            lines.append("    \\addlinespace")
-        lines.append(f"    {name} & {unit} & {v['2025'][i]} & {v['2050'][i]} \\\\")
+    lines = [f"    {n} & {v['2025'][i]} & {v['2050'][i]} \\\\" for i, n in enumerate(names)]
     tex = "\n".join([
         "\\begin{table}[H]",
         "  \\centering",
         "  \\begin{threeparttable}",
-        "  \\caption{Main results for demand response in the 2025 base case and in 2050. Both use achievable participation, the base shift times and weather year 2013.}",
+        "  \\caption{Main results for demand response in the 2025 base case and in 2050, with the same measures as in Table~\\ref{tab:weather_results}. Both use achievable participation, the base shift times and weather year 2013.}",
         "  \\label{tab:key_results_2050}",
-        "  \\begin{tabular}{llrr}",
+        "  \\begin{tabular}{lrr}",
         "    \\toprule",
-        "     & Unit & 2025 & 2050 \\\\",
+        "     & 2025 & 2050 \\\\",
         "    \\midrule",
         *lines,
         "    \\bottomrule",
         "  \\end{tabular}",
         "  \\begin{tablenotes}\\footnotesize",
-        "    \\item[a] Sum over the year of the largest load decrease the DR potential allows in each hour.",
-        "    \\item[b] No battery or hydrogen storage is included in the 2025 runs.",
+        "    \\item[a] The CO$_2$ emissions are zero in both 2050 runs because of the CO$_2$ cap.",
+        "    \\item[b] No batteries are included in the 2025 runs.",
+        "    \\item[c] The 2050 prices are less certain than the 2025 prices, as explained later in this section.",
         "  \\end{tablenotes}",
         "  \\end{threeparttable}",
         "\\end{table}",
@@ -513,8 +541,8 @@ def prices_2050():
 
     Figure: left = 2050 over the full price range; right = all four curves with
     the y-axis cut at 150 EUR/MWh, so the normal hours can be compared with 2025.
-    Table: mean, median, standard deviation, maximum and number of hours above
-    200 and below 1 EUR/MWh."""
+    Table: mean and standard deviation, the same measures as tab:price_stats in
+    8.1.5, so that no new metrics are introduced in 8.2."""
     print("8.2.2 prices 2025 vs 2050")
     p = pd.read_csv(DATA / "price_eu_hourly.csv", index_col=0, parse_dates=True)
     assert len(p) == 8760 and not p.isna().any().any()
@@ -548,34 +576,25 @@ def prices_2050():
     ps.save_fig(fig, "8_2_2_price_duration", png=True)
 
     cols = ["2025_nodr", "2025_dr", "2050_nodr", "2050_dr"]
-    rows = [
-        ("Mean", "\\euro/MWh", p[cols].mean(), 1),
-        ("Median", "\\euro/MWh", p[cols].median(), 1),
-        ("Standard deviation", "\\euro/MWh", p[cols].std(), 1),
-        ("Highest hourly price", "\\euro/MWh", p[cols].max(), 1),
-        ("Hours above 200\\,\\euro/MWh", "h", (p[cols] > 200).sum(), 0),
-        ("Hours below 1\\,\\euro/MWh", "h", (p[cols] < 1).sum(), 0),
-    ]
 
-    def r(x, d):
-        return f"{x:,.{d}f}".replace(",", "\\,")
+    def r(x):
+        return f"{x:,.1f}".replace(",", "\\,")
 
-    lines = [f"    {name} & {unit} & " + " & ".join(r(v[c], d) for c in cols) + " \\\\"
-             for name, unit, v, d in rows]
+    # same columns as Emilie's tab:price_stats in 8.1.5, one row per year (EU)
+    lines = [f"    {y} & {r(p[f'{y}_nodr'].mean())} & {r(p[f'{y}_dr'].mean())} & "
+             f"{r(p[f'{y}_nodr'].std())} & {r(p[f'{y}_dr'].std())} \\\\" for y in ["2025", "2050"]]
     tex = "\n".join([
         "\\begin{table}[H]",
-        "  \\centering",
-        "  \\caption{Hourly European electricity price in the 2025 base case and in 2050, without and with DR. The European price is the average of the nodal prices in each hour, weighted by the load at each node.}",
-        "  \\label{tab:price_stats_2050}",
-        "  \\begin{tabular}{llrrrr}",
-        "    \\toprule",
-        "     & & \\multicolumn{2}{c}{2025} & \\multicolumn{2}{c}{2050} \\\\",
-        "    \\cmidrule(lr){3-4} \\cmidrule(lr){5-6}",
-        "     & Unit & Without DR & With DR & Without DR & With DR \\\\",
-        "    \\midrule",
+        "\\centering",
+        "\\caption{Mean and standard deviation of the hourly European electricity price with and without DR, 2025 base case and 2050 [\\euro{}/MWh]. The European price is the average of the nodal prices in each hour, weighted by the load at each node.}",
+        "\\label{tab:price_stats_2050}",
+        "\\begin{tabular}{lrrrr}",
+        "\\toprule",
+        "Year & Mean w/o DR & Mean with DR & Std w/o DR & Std with DR \\\\",
+        "\\midrule",
         *lines,
-        "    \\bottomrule",
-        "  \\end{tabular}",
+        "\\bottomrule",
+        "\\end{tabular}",
         "\\end{table}",
         "",
     ])
