@@ -104,7 +104,7 @@ def dr_price_panel(ax, dr: pd.DataFrame, nodr: pd.DataFrame, level: str) -> None
     ax2 = ax.twinx()
     ax2.plot(nodr.index, nodr.price.values, color=ps.NO_DR, label="Price without DR (right axis)")
     ax2.plot(dr.index, dr.price.values, color=ps.DR, label="Price with DR (right axis)")
-    ax2.set_ylabel("Mean price [€/MWh]" if level == "country" else "Price [€/MWh]")
+    ax2.set_ylabel("Average price [€/MWh]" if level == "country" else "Price [€/MWh]")
     ax2.grid(False)
     ax2.spines["right"].set_visible(True)
 
