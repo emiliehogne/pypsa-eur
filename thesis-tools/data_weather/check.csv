@@ -1,0 +1,4 @@
+year,network,available_wind_solar_TWh,generation_plus_curtailment_TWh,generation_wind_solar_TWh,available_ror_TWh,p_nom_wind_solar_GW,snapshots
+2010,/mnt/beegfs/users/solvaarm/pypsa-eur/results/EU150_w10_base_nodr/networks/solved_2025.nc,1072.22298028581,1072.22298028581,1032.192855761552,163.31363770365138,643.7582051682017,8760
+2013,/home/emililho/pypsa-eur-thesis/results/EU150_w13_base_nodr/networks/solved_2025.nc,1135.250062464028,1135.250062464028,1086.4561200172295,163.58148819807394,643.7582073292152,8760
+2020,/mnt/beegfs/users/solvaarm/pypsa-eur/results/EU150_w20_base_nodr/networks/solved_2025.nc,1203.6375441288358,1203.6375441288358,1143.2887204020399,160.0736832496836,643.7582128703106,8760
