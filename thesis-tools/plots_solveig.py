@@ -115,8 +115,10 @@ def capacity_and_generation():
         ax.set_xticks(x, df.index)
         ax.set_ylabel(unit)
         ax.grid(axis="x", visible=False)
+    # legend under the panels (in stack order, bottom first), so the figure keeps
+    # the text width and the fonts are not scaled down in the report
     h, l = axes[0].get_legend_handles_labels()
-    fig.legend(h[::-1], l[::-1], loc="center left", bbox_to_anchor=(1.0, 0.5))
+    fig.legend(h, l, loc="upper center", bbox_to_anchor=(0.5, 0.0), ncols=4)
     ps.save_fig(fig, "8_2_1_capacity_generation", png=True)
     return caps, gen
 
@@ -365,7 +367,8 @@ def dr_per_country():
     tab = pd.DataFrame(cols).sort_values("2050 [GWh]", ascending=False)
     tab.index.name = "Country"
     # Figure: two panels with the same country order (by 2050 GWh), top = GWh,
-    # bottom = share of demand. Country codes are shown under both panels.
+    # bottom = share of demand. Full country names (plot_style.COUNTRY_NAMES,
+    # the same as in Emilie's figures) are shown under the lower panel.
     # Countries without DR data in both years are left out (they are still in the table).
     fig_tab = tab[(tab["2025 [GWh]"] > 0) | (tab["2050 [GWh]"] > 0)]
     fig, axes = ps.new_fig("tall", nrows=2, sharex=True, constrained_layout=True)
@@ -374,8 +377,9 @@ def dr_per_country():
     for ax, unit, ylabel in [(axes[0], "GWh", "Shifted energy [GWh]"),
                              (axes[1], "% of demand", "Shifted energy [% of demand]")]:
         d = pd.DataFrame({DR25: fig_tab[f"2025 [{unit}]"], DR50: fig_tab[f"2050 [{unit}]"]})
+        d.index = ps.country_names(d.index)
         ps.grouped_bar(d, ax=ax, ylabel=ylabel, sort=False)
-        ax.tick_params(axis="x", labelbottom=True, labelrotation=0)
+    axes[1].tick_params(axis="x", labelrotation=90)
     ps.CASE_LABELS.clear(); ps.CASE_LABELS.update(old)
     axes[1].get_legend().remove()
     ps.save_fig(fig, "8_2_2_dr_per_country", png=True)
@@ -413,7 +417,7 @@ def country_table(tab):
         row = [r(t.at[c, "2025 [GWh]"]), r(t.at[c, "2050 [GWh]"]),
                r(t.at[c, "2025 [% of demand]"]), r(t.at[c, "2050 [% of demand]"]),
                r(val.at[c, "2025_dr"]), r(val.at[c, "2050_dr"])]
-        lines.append(f"    {c} & " + " & ".join(row) + " \\\\")
+        lines.append(f"    {ps.country_names([c])[0]} & " + " & ".join(row) + " \\\\")
     tex = "\n".join([
         "\\begin{table}[!htb]",
         "  \\centering",
@@ -430,7 +434,7 @@ def country_table(tab):
         "    \\bottomrule",
         "  \\end{tabular}",
         "  \\begin{tablenotes}\\footnotesize",
-        "    \\item[a] Nodal price multiplied by the load decrease minus the load increase, summed over the year and divided by the shifted energy (load decrease). Since the 2050 prices are not unique in the hours where all capacity is fully used, the 2050 values are less certain than the shifted energy.",
+        "    \\item[a] Nodal price multiplied by the load decrease minus the load increase, summed over the year and divided by the shifted energy (load decrease). Since the 2050 prices are not unique in the hours where all capacity is fully used, the 2050 values depend on which of these prices the solver returns. The shifted energy does not depend on this.",
         "  \\end{tablenotes}",
         "  \\end{threeparttable}",
         "\\end{table}",
@@ -520,7 +524,7 @@ def key_results():
         "  \\begin{tablenotes}\\footnotesize",
         "    \\item[a] The CO$_2$ emissions are zero in both 2050 runs because of the CO$_2$ cap.",
         "    \\item[b] No batteries are included in the 2025 runs.",
-        "    \\item[c] The 2050 prices are less certain than the 2025 prices, as explained later in this section.",
+        "    \\item[c] In the hours with the highest prices, the 2050 prices are not unique. Several sets of prices give the same system cost, as explained later in this section.",
         "  \\end{tablenotes}",
         "  \\end{threeparttable}",
         "\\end{table}",

@@ -20,9 +20,9 @@ The script has two steps.
    script is:
 
        python weather_years.py extract \
-           /home/emililho/pypsa-eur-thesis/results/EU150_w10_base_nodr/networks/solved_2025.nc \
+           /mnt/beegfs/users/solvaarm/pypsa-eur/results/EU150_w10_base_nodr/networks/solved_2025.nc \
            /home/emililho/pypsa-eur-thesis/results/EU150_w13_base_nodr/networks/solved_2025.nc \
-           /home/emililho/pypsa-eur-thesis/results/EU150_w20_base_nodr/networks/solved_2025.nc
+           /mnt/beegfs/users/solvaarm/pypsa-eur/results/EU150_w20_base_nodr/networks/solved_2025.nc
 
    Writes data_weather/available_monthly.csv, available_by_carrier.csv and
    check.csv next to the script, and prints the annual totals.
@@ -115,9 +115,12 @@ def plot():
 
     fig, ax = ps.new_fig("full")
     months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-    for y, marker in zip(sorted(tab.columns), ["o", "s", "^"]):
-        ax.plot(range(1, 13), tab[y].values, marker=marker,
-                label=f"{LABELS[y]}, {annual[y]:,.0f} TWh/yr".replace(",", " "))
+    # low -> high wind = light -> dark blue (plot_style rule for ordered levels);
+    # the markers keep the years apart without colour
+    for y, marker, color in zip(sorted(tab.columns), ["o", "s", "^"], ps.sequential(3)):
+        total = f"{annual[y]:,.0f}".replace(",", " ")
+        ax.plot(range(1, 13), tab[y].values, marker=marker, markersize=5, color=color,
+                label=f"{LABELS[y]}: {total} TWh/yr")
     ax.set_xticks(range(1, 13), months)
     ax.set_ylabel("Available wind + solar energy [TWh/month]")
     ax.legend()
@@ -127,8 +130,8 @@ def plot():
     rows = []
     for k, y in enumerate(sorted(annual.index), start=1):
         rel = "--" if y == 2013 else f"${100 * (annual[y] / ref - 1):+.1f}$\\,\\%"
-        name = LABELS[y] if y != 2013 else f"\\textbf{{{LABELS[y]}}}"
-        val = f"{annual[y]:.0f}" if y != 2013 else f"\\textbf{{{annual[y]:.0f}}}"
+        name = LABELS[y]
+        val = f"{annual[y]:,.0f}".replace(",", "\\,")
         rows.append(f"        Scenario {k} & {name} & {val} & {rel} \\\\")
     tex = "\n".join([
         "\\begin{table}[htbp]",
@@ -136,9 +139,9 @@ def plot():
         "    \\caption{Total available wind and solar energy in the three weather years,",
         "             calculated with the installed capacities for 2025.}",
         "    \\label{tab:weather_years}",
-        "    \\begin{tabular}{@{}llcc@{}}",
+        "    \\begin{tabular}{llrr}",
         "        \\toprule",
-        "        \\textbf{Scenario} & \\textbf{Weather year} & \\textbf{Wind + solar [TWh/yr]} & \\textbf{Relative to 2013} \\\\",
+        "        Scenario & Weather year & Wind and solar [TWh/yr] & Relative to 2013 \\\\",
         "        \\midrule",
         *rows,
         "        \\bottomrule",
