@@ -1,0 +1,2 @@
+run,dr,opex_MEUR,activation_MEUR,opex_excl_activation_MEUR,shifted_TWh,demand_TWh,co2_Mt
+EU150_w13_base_nodr,False,80827.404,0.0,80827.404,0.0,3008.319,314.467

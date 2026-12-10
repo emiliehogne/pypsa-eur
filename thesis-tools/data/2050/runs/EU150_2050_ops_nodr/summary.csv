@@ -1,0 +1,2 @@
+run,dr,opex_MEUR,activation_MEUR,opex_excl_activation_MEUR,shifted_TWh,demand_TWh,co2_Mt
+EU150_2050_ops_nodr,False,13802.868,0.0,13802.868,0.0,5582.83,0.0

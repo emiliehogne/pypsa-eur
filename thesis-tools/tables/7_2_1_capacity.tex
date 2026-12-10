@@ -1,0 +1,39 @@
+\begin{table}[!htb]
+  \centering
+  \begin{threeparttable}
+  \caption{Installed capacity and annual electricity in the 2025 system and in the 2050 system found by capacity expansion, in the runs without demand response.}
+  \label{tab:capacity_2050}
+  \begin{tabular}{lrrrr}
+    \toprule
+     & \multicolumn{2}{c}{Capacity (GW)} & \multicolumn{2}{c}{Generation (TWh)} \\
+    \cmidrule(lr){2-3} \cmidrule(lr){4-5}
+    Technology & 2025 & 2050 & 2025 & 2050 \\
+    \midrule
+    Onshore wind & 249.5 & 803.3 & 482.6 & 1\,743.3 \\
+    Offshore wind & 48.8 & 126.8 & 218.8 & 541.1 \\
+    Solar & 345.5 & 2\,266.4 & 385.0 & 2\,482.2 \\
+    Hydro (reservoir and run-of-river) & 151.0 & 151.1 & 505.1 & 512.0 \\
+    Nuclear & 112.5 & 111.6 & 658.1 & 378.6 \\
+    Biomass & 25.1 & 25.3 & 197.6 & 165.5 \\
+    Waste and geothermal & 9.0 & 9.2 & 15.0 & 0.0 \\
+    Fossil & 350.1 & 247.4 & 561.6 & 0.0 \\
+    Total generation & & & 3\,023.8 & 5\,822.7 \\
+    Curtailed wind and solar (share of available) & & & 48.8 (4.3\,\%) & 436.4 (8.4\,\%) \\
+    \addlinespace
+    Pumped hydro\tnote{a} & 58.1 & 58.2 & 57.2 / 41.7 & 118.8 / 89.1 \\
+    Battery\tnote{a,b} & -- & 547.3 & -- & 965.3 / 926.7 \\
+    Battery storage (GWh)\tnote{b} & -- & 3\,538.6 & & \\
+    Electrolysis\tnote{a,b} & -- & 49.5 & -- & 263.8 \\
+    Hydrogen storage (TWh)\tnote{b} & -- & 135.4 & & \\
+    Fuel cell\tnote{a,b,c} & -- & 130.3 & -- & 92.3 \\
+    \addlinespace
+    Transmission (TW\,km) & 288.5 & 360.6 & & \\
+    \bottomrule
+  \end{tabular}
+  \begin{tablenotes}\footnotesize
+    \item[a] For pumped hydro and batteries: electricity charged / discharged over the year. For electrolysis: electricity used. For fuel cells: electricity produced. This is not included in the total generation, since storage only moves electricity that has already been produced.
+    \item[b] No battery or hydrogen storage is included in the 2025 runs.
+    \item[c] Electric capacity, calculated from 260.6\,GW of hydrogen input and the fuel cell efficiency of 50\,\% used in the model.
+  \end{tablenotes}
+  \end{threeparttable}
+\end{table}

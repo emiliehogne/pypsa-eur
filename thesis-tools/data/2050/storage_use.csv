@@ -1,0 +1,13 @@
+run,carrier,energy_in_TWh
+2050_nodr,battery charger,965.2862682045803
+2050_nodr,H2 Electrolysis,263.84896054174277
+2050_nodr,PHS (charging),118.80335753532734
+2050_nodr,hydro (charging),-0.0
+2050_dr,battery charger,943.4675326099468
+2050_dr,H2 Electrolysis,257.9125502557689
+2050_dr,PHS (charging),113.58504209093418
+2050_dr,hydro (charging),-0.0
+2025_nodr,PHS (charging),57.242929793421816
+2025_nodr,hydro (charging),-0.0
+2025_dr,PHS (charging),52.36905046505369
+2025_dr,hydro (charging),-0.0
