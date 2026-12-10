@@ -1,52 +1,5 @@
 #!/usr/bin/env python
-"""
-Figures for 8.2.1 and 8.2.2 (Solveig), in the shared style from plot_style.py.
-
-Run on the Mac from the repo root (the pypsa-eur folder), on branch
-plots-solveig:
-
-    python thesis-tools/plots_solveig.py
-
-Reads:  thesis-tools/data_2050/*.csv  (output of extract_2050_results.py, made
-        on Solstorm and copied here; see the top of that script)
-        thesis-tools/data_2050/extract_results/<run>/*.csv  (output of Emilie's
-        extract_results.py for EU150_w13_plow_smid_g_dr, EU150_w13_base_nodr,
-        EU150_2050_ops_dr and EU150_2050_ops_nodr; kept here and not in
-        thesis-tools/data/ so it does not clash with Emilie's local files)
-
-How the extract_results data was made (Solstorm, compute node, conda env
-pypsa-eur, from the pypsa-eur folder):
-
-    git fetch origin thesis
-    git show origin/thesis:thesis-tools/extract_results.py > thesis-tools/extract_results.py
-    python - <<'EOF'
-    import sys; sys.path.insert(0, "thesis-tools")
-    from extract_results import extract
-    S = "/mnt/beegfs/users/solvaarm/pypsa-eur/results"
-    E = "/home/emililho/pypsa-eur-thesis/results"
-    extract("EU150_2050_ops_dr",        f"{S}/EU150_2050_ops_dr/networks/solved_2050.nc")
-    extract("EU150_2050_ops_nodr",      f"{S}/EU150_2050_ops_nodr/networks/solved_2050.nc")
-    extract("EU150_w13_plow_smid_g_dr", f"{E}/EU150_w13_plow_smid_g_dr/networks/solved_2025.nc")
-    extract("EU150_w13_base_nodr",      f"{E}/EU150_w13_base_nodr/networks/solved_2025.nc")
-    EOF
-
-It writes thesis-tools/data/<run>/; move those four folders to
-thesis-tools/data_2050/extract_results/ on the Mac.
-Writes: thesis-tools/figures/8_2_1_capacity_generation.pdf (and .png)
-        thesis-tools/tables/8_2_1_capacity.tex            (tab:capacity_2050, capacity and annual energy)
-        thesis-tools/tables/8_2_1_text_numbers.txt        (every number in the 8.2.1 text)
-        thesis-tools/figures/8_2_2_dr_per_group.pdf (and .png)
-        thesis-tools/figures/8_2_2_dr_daily_profile.pdf (and .png)
-        thesis-tools/figures/8_2_2_dr_per_country.pdf (and .png)
-        thesis-tools/tables/8_2_2_key_results.tex
-        thesis-tools/tables/8_2_2_dr_per_country.tex
-        thesis-tools/figures/8_2_2_price_duration.pdf (and .png)
-        thesis-tools/tables/8_2_2_price_stats.tex          (tab:price_stats_2050)
-
-Storage capacity is electric output: pumped hydro, battery discharger times
-BATTERY_DISCHARGER_EFF (= battery charger capacity, see the constants below) and
-fuel cell times FUEL_CELL_EFF.
-"""
+"""Figures and tables for the 2050 results (Section 7.2), from data/2050/."""
 
 import sys
 from pathlib import Path
@@ -57,26 +10,19 @@ import pandas as pd
 sys.path.append(str(Path(__file__).parent))
 import plot_style as ps  # noqa: E402
 
-DATA = Path("thesis-tools/data_2050")
-DATA_E = Path("thesis-tools/data_2050/extract_results")  # Emilie's format, one folder per run
-TABLE_DIR = Path("thesis-tools/tables")
-DR25, NODR25 = ps.BASE, ps.NODR                      # 2025 base with and without DR
+DATA = Path(__file__).parent / "data" / "2050"
+DATA_E = DATA / "runs"
+TABLE_DIR = ps.TABLE_DIR
+DR25, NODR25 = ps.BASE, ps.NODR
 DR50, NODR50 = "EU150_2050_ops_dr", "EU150_2050_ops_nodr"
 LABELS = {DR25: "2025 (base)", DR50: "2050"}
-FUEL_CELL_EFF = 0.5  # electric output per MW hydrogen input ("H2 Fuel Cell" efficiency in the 2050 network)
-# Battery charger and discharger each have the square root of the "battery inverter"
-# round-trip efficiency (0.96 in the 2050 costs), see add_electricity.py (attach_stores,
-# roundtrip_correction 0.5). solve_network.py adds the constraint
-# p_nom(charger) = efficiency * p_nom(discharger), so the electric output capacity of
-# the batteries equals the charger capacity. This is asserted in capacity_and_generation().
+FUEL_CELL_EFF = 0.5
 BATTERY_DISCHARGER_EFF = 0.96 ** 0.5
 YEARS = {"2025": "2025", "2050": "2050"}
 
 
-# ------------------------------------------------------------------ 8.2.1
 def capacity_and_generation():
-    """Installed capacity and annual generation per technology group, 2025 vs 2050."""
-    print("8.2.1 capacity and generation mix")
+    print("7.2.1 capacity and generation mix")
     cap = pd.read_csv(DATA / "capacities.csv")
 
     def cap_year(y):
@@ -95,7 +41,7 @@ def capacity_and_generation():
     g = pd.read_csv(DATA / "generation.csv")
     g = g[g.run.isin(["2025_nodr", "2050_nodr"])]
     gen = g.pivot_table(index="run", columns="carrier", values="generation_TWh").fillna(0)
-    # primary generation only: output from storage would count the same energy twice
+
     gen = gen.drop(columns=["PHS", "battery discharger", "H2 Fuel Cell"], errors="ignore")
     gen.index = [i[:4] for i in gen.index]
     gen = ps.group_carriers(gen)
@@ -115,27 +61,15 @@ def capacity_and_generation():
         ax.set_xticks(x, df.index)
         ax.set_ylabel(unit)
         ax.grid(axis="x", visible=False)
-    # legend under the panels (in stack order, bottom first), so the figure keeps
-    # the text width and the fonts are not scaled down in the report
+
     h, l = axes[0].get_legend_handles_labels()
     fig.legend(h, l, loc="upper center", bbox_to_anchor=(0.5, 0.0), ncols=4)
-    ps.save_fig(fig, "8_2_1_capacity_generation", png=True)
+    ps.save_fig(fig, "7_2_1_capacity_generation", png=True)
     return caps, gen
 
 
 def capacity_table():
-    """tab:capacity_2050 in 8.2.1: installed capacity and annual energy, 2025 vs 2050,
-    runs without DR. One row per technology, so capacity and generation can be read
-    side by side (threeparttable). Placed with [!htb], not [H] or [htbp]: the table is too tall to fit
-    under the text on the same page. [H] leaves a half-empty page, and [htbp]
-    puts it alone on its own page. [!htb] puts it at the top of the next page with text under it.
-
-    Capacity: 2025 = EU150_w13_base_nodr, 2050 = EU150_2050_expansion_nodr (opt).
-    Energy: 2025_nodr and 2050_nodr runs (generation.csv, storage_use.csv).
-    Generation from pumped hydro, batteries and fuel cells is not counted in the
-    total, since it only moves electricity that is already produced. For storage
-    the energy columns give electricity charged / discharged."""
-    print("8.2.1 capacity and energy table")
+    print("7.2.1 capacity and energy table")
     cap = pd.read_csv(DATA / "capacities.csv")
     cap["run"] = cap.run.astype(str)
     c = cap.pivot_table(index="carrier", columns="run", values="opt", aggfunc="sum").fillna(0)
@@ -147,7 +81,7 @@ def capacity_table():
     curt = g.pivot_table(index="carrier", columns="run", values="curtailment_TWh").fillna(0)
     sto = pd.read_csv(DATA / "storage_use.csv").pivot_table(
         index="carrier", columns="run", values="energy_in_TWh")
-    # carriers that are built but too small to report must really be zero
+
     assert c.at["offwind-float", "2050"] < 1e-3 and c.at["solar-hsat", "2050"] < 1e-3
 
     def r(x, d=1):
@@ -230,13 +164,11 @@ def capacity_table():
         "",
     ])
     TABLE_DIR.mkdir(parents=True, exist_ok=True)
-    (TABLE_DIR / "8_2_1_capacity.tex").write_text(tex)
+    (TABLE_DIR / "7_2_1_capacity.tex").write_text(tex)
 
 
-def text_numbers_8_2_1():
-    """All numbers used in the text of 8.2.1, written to
-    thesis-tools/tables/8_2_1_text_numbers.txt so they can be checked."""
-    print("8.2.1 numbers in the text")
+def text_numbers_7_2_1():
+    print("7.2.1 numbers in the text")
     cap = pd.read_csv(DATA / "capacities.csv")
     cap["run"] = cap.run.astype(str)
     c = cap.pivot_table(index="carrier", columns="run", values="opt", aggfunc="sum").fillna(0)
@@ -311,34 +243,31 @@ def text_numbers_8_2_1():
     add("Total increase", 100 * (b / a - 1), 1, "%")
 
     TABLE_DIR.mkdir(parents=True, exist_ok=True)
-    (TABLE_DIR / "8_2_1_text_numbers.txt").write_text("\n".join(out) + "\n")
+    (TABLE_DIR / "7_2_1_text_numbers.txt").write_text("\n".join(out) + "\n")
     return out
 
 
-# ------------------------------------------------------------------ 8.2.2
 def read_e(run, f, **kw):
     return pd.read_csv(DATA_E / run / f, **kw)
 
 
 def dr_per_group():
-    """Shifted energy per DR group, 2025 base and 2050 (same figure type as 8.1.4)."""
-    print("8.2.2 DR per DR group")
+    print("7.2.2 DR per DR group")
     rows = {}
     for run in [DR25, DR50]:
         d = read_e(run, "dr_country_group.csv").groupby("group").shifted_MWh.sum()
-        rows[run] = d.groupby(ps.dr_group).sum() / 1e6  # TWh
+        rows[run] = d.groupby(ps.dr_group).sum() / 1e6
     df = pd.DataFrame(rows).reindex([g for g in ps.DR_GROUP_COLORS])
     old = dict(ps.CASE_LABELS)
     ps.CASE_LABELS.update(LABELS)
     ax = ps.grouped_bar(df, ylabel="Shifted energy [TWh]", sort=False)
     ps.CASE_LABELS.clear(); ps.CASE_LABELS.update(old)
-    ps.save_fig(ax.get_figure(), "8_2_2_dr_per_group", png=True)
+    ps.save_fig(ax.get_figure(), "7_2_2_dr_per_group", png=True)
     return df
 
 
 def dr_daily_profile():
-    """Average net load shift per hour of the day and DR group, 2025 base and 2050."""
-    print("8.2.2 DR daily profile")
+    print("7.2.2 DR daily profile")
     prof = {y: ps.group_dr(read_e(run, "dr_daily_profile.csv", index_col=0)) / 1e3
             for y, run in [("2025 (base)", DR25), ("2050", DR50)]}
     fig, axes = ps.pair_fig()
@@ -347,17 +276,16 @@ def dr_daily_profile():
         ps.daily_profile(p, ax=ax)
         ax.set_title(title)
         ax.set_ylim(-lim, lim)
-        # half-width panels: every 6 h, so the hour labels do not overlap
+
         ax.set_xticks(range(0, 24, 6), [f"{h:02d}:00" for h in range(0, 24, 6)])
     axes[0].get_legend().remove()
     axes[1].set_ylabel("")
-    ps.save_fig(fig, "8_2_2_dr_daily_profile", png=True)
+    ps.save_fig(fig, "7_2_2_dr_daily_profile", png=True)
     return prof
 
 
 def dr_per_country():
-    """Shifted energy per country, GWh and share of demand, 2025 base and 2050 (figure and table)."""
-    print("8.2.2 DR per country")
+    print("7.2.2 DR per country")
     cols = {}
     for y, run in [("2025", DR25), ("2050", DR50)]:
         dr = read_e(run, "dr_country_group.csv").groupby("country").shifted_MWh.sum()
@@ -366,10 +294,8 @@ def dr_per_country():
         cols[f"{y} [% of demand]"] = dr / dem * 100
     tab = pd.DataFrame(cols).sort_values("2050 [GWh]", ascending=False)
     tab.index.name = "Country"
-    # Figure: two panels with the same country order (by 2050 GWh), top = GWh,
-    # bottom = share of demand. Full country names (plot_style.COUNTRY_NAMES,
-    # the same as in Emilie's figures) are shown under the lower panel.
-    # Countries without DR data in both years are left out (they are still in the table).
+
+
     fig_tab = tab[(tab["2025 [GWh]"] > 0) | (tab["2050 [GWh]"] > 0)]
     fig, axes = ps.new_fig("tall", nrows=2, sharex=True, constrained_layout=True)
     old = dict(ps.CASE_LABELS)
@@ -382,29 +308,19 @@ def dr_per_country():
     axes[1].tick_params(axis="x", labelrotation=90)
     ps.CASE_LABELS.clear(); ps.CASE_LABELS.update(old)
     axes[1].get_legend().remove()
-    ps.save_fig(fig, "8_2_2_dr_per_country", png=True)
+    ps.save_fig(fig, "7_2_2_dr_per_country", png=True)
 
     country_table(tab)
     return tab
 
 
 def country_table(tab):
-    """Per-country table for 8.2.2: shifted energy (GWh), share of demand (%) and
-    value per shifted MWh (EUR/MWh), 2025 base and 2050. Same 28 countries as
-    Emilie's tab:dr_per_country (AL, BA, ME, MK, RS and XK have demand but no DR
-    data in either year, so they are left out). Sorted like the figure (2050 GWh).
-
-    Value per shifted MWh = sum_t price_t * (L_down_t - L_up_t) / sum_t L_down_t
-    per DR set, summed per country (dr_by_country.csv from extract_2050_results.py,
-    same method as Emilie's dr_value_per_mwh.py, and the 2025 column is identical
-    to her Value column). Written by hand (threeparttable, [H]) like the key
-    results table, since save_table cannot make grouped headers or footnotes."""
     val = pd.read_csv(DATA / "dr_by_country.csv").pivot(
         index="country", columns="run", values="value_per_MWh")
     shifted = pd.read_csv(DATA / "dr_by_country.csv").pivot(
         index="country", columns="run", values="shifted_MWh")
     t = tab.dropna(how="all")
-    # cross-check: shifted energy per country is the same in both extractions
+
     for y in ["2025", "2050"]:
         diff = (shifted[f"{y}_dr"].reindex(t.index) / 1e3 - t[f"{y} [GWh]"]).abs().max()
         assert diff < 1e-3, (y, "shifted per country differs", diff)
@@ -441,20 +357,11 @@ def country_table(tab):
         "",
     ])
     TABLE_DIR.mkdir(parents=True, exist_ok=True)
-    (TABLE_DIR / "8_2_2_dr_per_country.tex").write_text(tex)
+    (TABLE_DIR / "7_2_2_dr_per_country.tex").write_text(tex)
 
 
 def key_results():
-    """tab:key_results_2050 in 8.2.2: main results 2025 vs 2050, with the same rows
-    and definitions as Karoline's tab:weather_results in 8.1.7, so that DR value is
-    measured in the same way as in 8.1. One extra row: change in battery charging
-    with DR (2050 only). The 2025 column equals the 2013 column there.
-
-    Daily price spread = mean over the days of the year of (highest - lowest)
-    European price that day, without DR. The European price is the load-weighted
-    average of the nodal prices (price_eu_hourly.csv). This reproduces 25.5 EUR/MWh
-    for 2025 (asserted below)."""
-    print("8.2.2 key results table")
+    print("7.2.2 key results table")
     sav = pd.read_csv(DATA / "savings.csv").set_index("year")
     sav.index = sav.index.astype(str)
     tot = pd.read_csv(DATA / "totals.csv").set_index("run")
@@ -467,7 +374,6 @@ def key_results():
     sto = pd.read_csv(DATA / "storage_use.csv").pivot_table(
         index="carrier", columns="run", values="energy_in_TWh")
 
-    # cross-checks against Emilie's extraction and Karoline's table (2013 column)
     for y, run in [("2025", DR25), ("2050", DR50)]:
         e = read_e(run, "summary.csv").iloc[0]
         assert abs(e.shifted_TWh - sav.at[y, "shifted_TWh"]) < 1e-3, (y, "shifted")
@@ -531,23 +437,12 @@ def key_results():
         "",
     ])
     TABLE_DIR.mkdir(parents=True, exist_ok=True)
-    (TABLE_DIR / "8_2_2_key_results.tex").write_text(tex)
+    (TABLE_DIR / "7_2_2_key_results.tex").write_text(tex)
     return v
 
 
 def prices_2050():
-    """European price in 2025 and 2050, with and without DR (figure and table for 8.2.2).
-
-    The European price is the load-weighted average of the nodal prices in each
-    hour (price_eu_hourly.csv from extract_2050_results.py, function prices()).
-    The 2025 columns give the same mean and standard deviation as the EU row in
-    Emilie's tab:price_stats (73.4 / 73.4 and 14.3 / 13.8), which is asserted below.
-
-    Figure: left = 2050 over the full price range; right = all four curves with
-    the y-axis cut at 150 EUR/MWh, so the normal hours can be compared with 2025.
-    Table: mean and standard deviation, the same measures as tab:price_stats in
-    8.1.5, so that no new metrics are introduced in 8.2."""
-    print("8.2.2 prices 2025 vs 2050")
+    print("7.2.2 prices 2025 vs 2050")
     p = pd.read_csv(DATA / "price_eu_hourly.csv", index_col=0, parse_dates=True)
     assert len(p) == 8760 and not p.isna().any().any()
     assert round(p["2025_nodr"].mean(), 1) == 73.4 and round(p["2025_dr"].mean(), 1) == 73.4
@@ -577,14 +472,13 @@ def prices_2050():
     axes[0].set_ylabel("Price [€/MWh]")
     h, l = axes[1].get_legend_handles_labels()
     fig.legend(h, l, loc="upper center", bbox_to_anchor=(0.5, 0.0), ncols=4)
-    ps.save_fig(fig, "8_2_2_price_duration", png=True)
+    ps.save_fig(fig, "7_2_2_price_duration", png=True)
 
     cols = ["2025_nodr", "2025_dr", "2050_nodr", "2050_dr"]
 
     def r(x):
         return f"{x:,.1f}".replace(",", "\\,")
 
-    # same columns as Emilie's tab:price_stats in 8.1.5, one row per year (EU)
     lines = [f"    {y} & {r(p[f'{y}_nodr'].mean())} & {r(p[f'{y}_dr'].mean())} & "
              f"{r(p[f'{y}_nodr'].std())} & {r(p[f'{y}_dr'].std())} \\\\" for y in ["2025", "2050"]]
     tex = "\n".join([
@@ -602,9 +496,8 @@ def prices_2050():
         "\\end{table}",
         "",
     ])
-    (TABLE_DIR / "8_2_2_price_stats.tex").write_text(tex)
+    (TABLE_DIR / "7_2_2_price_stats.tex").write_text(tex)
 
-    # numbers used in the 8.2.2 text
     hi = p.index[p["2050_nodr"] > 200]
     print("  hours > 200 EUR/MWh (2050 without DR) per month:",
           pd.Series(hi.month).value_counts().sort_index().to_dict())
@@ -620,7 +513,7 @@ if __name__ == "__main__":
     caps, gen = capacity_and_generation()
     print(caps.round(1)); print(gen.round(1))
     capacity_table()
-    print("\n".join(text_numbers_8_2_1()))
+    print("\n".join(text_numbers_7_2_1()))
     print(dr_per_group().round(2))
     for k, p in dr_daily_profile().items():
         print(k, "max/min GW:", p.max().round(2).to_dict(), p.min().round(2).to_dict())

@@ -1,36 +1,7 @@
 #!/usr/bin/env python
-"""
-Extract the numbers behind Section 8.2 (2050) and the 2025 comparison.
+"""Numbers for the 2050 results and the 2025 comparison, from the solved networks.
 
-Reads five solved networks, writes small CSV files to one folder and prints a
-short summary. Nothing in the networks is changed.
-
-Run on Solstorm, on a compute node, in the pypsa-eur conda environment, from
-the folder that contains this script:
-
-    conda activate pypsa-eur
-    python extract_2050_results.py \
-      --exp    /mnt/beegfs/users/solvaarm/pypsa-eur/results/EU150_2050_expansion_nodr/networks/solved_2050.nc \
-      --nodr   /mnt/beegfs/users/solvaarm/pypsa-eur/results/EU150_2050_ops_nodr/networks/solved_2050.nc \
-      --dr     /mnt/beegfs/users/solvaarm/pypsa-eur/results/EU150_2050_ops_dr/networks/solved_2050.nc \
-      --nodr25 /home/emililho/pypsa-eur-thesis/results/EU150_w13_base_nodr/networks/solved_2025.nc \
-      --dr25   /home/emililho/pypsa-eur-thesis/results/EU150_w13_plow_smid_g_dr/networks/solved_2025.nc \
-      --out    results_2050_summary
-
-Run time is about 15-30 minutes (the 2050 network with DR is 1.5 GB).
-The output folder is about 3 MB. Bring it to the Mac and unpack it into
-thesis-tools/data_2050/ in the repo, where plots_solveig.py reads it:
-
-    tar czf ~/results_2050_summary.tgz results_2050_summary          # on Solstorm
-    scp solstorm:~/results_2050_summary.tgz ~/Downloads/              # on the Mac
-    mkdir -p thesis-tools/data_2050                                   # on the Mac, repo root
-    tar xzf ~/Downloads/results_2050_summary.tgz -C thesis-tools/data_2050 --strip-components=1
-
-Check: the SAVINGS table printed at the end should give, for 2025,
-saving_MEUR 535.96, shifted_TWh 43.24 and saving_per_MWh 12.39, the same as
-the cost table in 8.1.2.
-
-The 2025 arguments are optional. Without them only the 2050 files are made.
+python thesis-tools/extract_2050_results.py --exp <2050 expansion> --nodr <2050 ops nodr> --dr <2050 ops dr> --nodr25 <2025 nodr> --dr25 <2025 dr>
 """
 
 import argparse
@@ -40,11 +11,8 @@ import numpy as np
 import pandas as pd
 import pypsa
 
-TWH = 1e6  # MWh -> TWh
-GW = 1e3  # MW -> GW
-
-
-# ------------------------------------------------------------------ helpers
+TWH = 1e6
+GW = 1e3
 
 
 def is_dr(carrier: pd.Series) -> pd.Series:
@@ -52,7 +20,6 @@ def is_dr(carrier: pd.Series) -> pd.Series:
 
 
 def elec_buses(n):
-    """Electricity buses (AC and DC), i.e. not DR, battery or H2 buses."""
     return n.buses.index[n.buses.carrier.isin(["AC", "DC"])]
 
 
@@ -67,7 +34,6 @@ def weights(n):
 
 
 def wquantile(x, w, qs):
-    """Quantiles of x weighted by w."""
     o = np.argsort(x)
     x, w = np.asarray(x)[o], np.asarray(w)[o]
     cw = (np.cumsum(w) - 0.5 * w) / w.sum()
@@ -82,7 +48,6 @@ def load_shedding_twh(n):
 
 
 def co2_mt(n):
-    """Emissions from generator dispatch (t CO2 / MWh_el via carrier)."""
     g = n.generators
     eff = g.efficiency.replace(0, np.nan)
     em = g.carrier.map(n.carriers.co2_emissions).fillna(0) / eff
@@ -91,7 +56,6 @@ def co2_mt(n):
 
 
 def capex_opex(n):
-    """Total annualised capex and opex (MEUR) from PyPSA statistics, if available."""
     try:
         capex = float(n.statistics.capex().sum()) / 1e6
         opex = float(n.statistics.opex().sum()) / 1e6
@@ -101,18 +65,14 @@ def capex_opex(n):
     return capex, opex
 
 
-# ---------------------------------------------------------------- capacities
-
-
 def capacities(n, label):
-    """Installed capacity per carrier. 'start' is p_nom before optimisation."""
     rows = []
     for c, attr in [("Generator", "p_nom"), ("StorageUnit", "p_nom"),
                     ("Store", "e_nom"), ("Link", "p_nom")]:
         df = n.components[c].static
         df = df[~is_dr(df.carrier) & (df.carrier != "load")]
         if c == "Link":
-            df = df[df.carrier != "DC"]  # DC links reported under transmission
+            df = df[df.carrier != "DC"]
         if df.empty:
             continue
         opt = df[f"{attr}_opt"] if f"{attr}_opt" in df else df[attr]
@@ -127,7 +87,6 @@ def capacities(n, label):
 
 
 def transmission(n, label):
-    """Transmission volume (TW km) before and after expansion."""
     rows = []
     ln = n.lines
     rows.append(("AC lines", (ln.s_nom * ln.length).sum(),
@@ -143,9 +102,6 @@ def transmission(n, label):
     return df
 
 
-# ---------------------------------------------------- generation, curtailment
-
-
 def generation(n, label):
     w = weights(n)
     rows = []
@@ -153,7 +109,6 @@ def generation(n, label):
     p = n.generators_t.p[g.index].mul(w, axis=0).sum()
     gen = p.groupby(g.carrier).sum() / TWH
 
-    # available energy from variable renewables -> curtailment
     pmax = n.get_switchable_as_dense("Generator", "p_max_pu")[g.index]
     avail = pmax.mul(g.p_nom_opt, axis=1).mul(w, axis=0).sum()
     curt = (avail - p).clip(lower=0).groupby(g.carrier).sum() / TWH
@@ -166,11 +121,10 @@ def generation(n, label):
         p_su = n.storage_units_t.p[su.index].clip(lower=0).mul(w, axis=0).sum()
         gen = pd.concat([gen, p_su.groupby(su.carrier).sum() / TWH])
         spill = n.storage_units_t.spill
-        if not spill.empty:  # spilled water counted as curtailment of hydro
+        if not spill.empty:
             s = spill.mul(w, axis=0).sum().groupby(su.carrier).sum() / TWH
             curt = curt.add(s, fill_value=0)
 
-    # dispatch out of battery and H2 (discharger / fuel cell side)
     for car in ["battery discharger", "H2 Fuel Cell", "H2 fuel cell"]:
         lk = n.links.index[n.links.carrier == car]
         if len(lk):
@@ -185,7 +139,6 @@ def generation(n, label):
 
 
 def storage_use(n, label):
-    """Energy into battery/H2/PHS per year (TWh) - shows if DR replaces storage."""
     w = weights(n)
     rows = {}
     for car in ["battery charger", "H2 Electrolysis", "H2 electrolysis"]:
@@ -201,11 +154,7 @@ def storage_use(n, label):
     return pd.DataFrame({"run": label, "carrier": list(rows), "energy_in_TWh": list(rows.values())})
 
 
-# ------------------------------------------------------------------- prices
-
-
 def prices(n, label):
-    """Per-country load-weighted price stats and a Europe-wide hourly series."""
     eb = elec_buses(n)
     price = n.buses_t.marginal_price[eb]
     loads = n.loads[n.loads.bus.isin(eb)]
@@ -237,11 +186,7 @@ def prices(n, label):
     return stats, eu.rename(label)
 
 
-# --------------------------------------------------------------------- DR
-
-
 def dr_sets(n):
-    """One row per (bus, DR group) with shifted energy and arbitrage value."""
     w = weights(n)
     price = n.buses_t.marginal_price
     up = n.links[n.links.carrier.str.startswith("DR ") & n.links.carrier.str.endswith(" up")]
@@ -292,7 +237,6 @@ def dr_summary(sets, label):
 
 
 def dr_hourly_eu(n):
-    """Europe-wide DR up and down per hour (GW), for the operation plot."""
     w = weights(n)
     c = n.links.carrier
     up = n.links.index[c.str.startswith("DR ") & c.str.endswith(" up")]
@@ -303,11 +247,7 @@ def dr_hourly_eu(n):
     })
 
 
-# --------------------------------------------------------- one node, one period
-
-
 def node_timeseries(n, bus, start, days, label):
-    """Hourly balance at one bus: generation per carrier, storage, DR, net import, price."""
     t = n.snapshots[(n.snapshots >= pd.Timestamp(start))][: 24 * days]
     out = pd.DataFrame(index=t)
     g = n.generators[(n.generators.bus == bus) & (n.generators.carrier != "load")]
@@ -319,7 +259,7 @@ def node_timeseries(n, bus, start, days, label):
     ld = n.loads.index[n.loads.bus == bus]
     out["load"] = (n.loads_t.p.loc[t, ld] if not n.loads_t.p.empty else
                    n.get_switchable_as_dense("Load", "p_set").loc[t, ld]).sum(axis=1)
-    # links touching the bus: positive = power into the bus
+
     lk = n.links[(n.links.bus0 == bus) | (n.links.bus1 == bus)]
     for name, l in lk.iterrows():
         flow = -n.links_t.p0.loc[t, name] if l.bus0 == bus else -n.links_t.p1.loc[t, name]
@@ -334,9 +274,6 @@ def node_timeseries(n, bus, start, days, label):
     return out
 
 
-# --------------------------------------------------------------------- main
-
-
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--exp", required=True)
@@ -344,14 +281,14 @@ def main():
     ap.add_argument("--dr", required=True)
     ap.add_argument("--nodr25")
     ap.add_argument("--dr25")
-    ap.add_argument("--out", default="results_2050_summary")
+    ap.add_argument("--out", default=Path(__file__).parent / "data" / "2050")
     ap.add_argument("--node", help="bus for the operation plot (default: most DR in 2050)")
     ap.add_argument("--start", default="2013-01-14", help="first day of the operation plot")
     ap.add_argument("--days", type=int, default=14)
     a = ap.parse_args()
 
     out = Path(a.out)
-    out.mkdir(exist_ok=True)
+    out.mkdir(parents=True, exist_ok=True)
 
     runs = {"2050_exp": a.exp, "2050_nodr": a.nodr, "2050_dr": a.dr}
     if a.nodr25 and a.dr25:
@@ -361,7 +298,6 @@ def main():
         print(f"reading {k}: {fn}")
         nets[k] = pypsa.Network(fn)
 
-    # 1. checks and totals
     rows = []
     for k, n in nets.items():
         capex, opex = capex_opex(n)
@@ -380,7 +316,6 @@ def main():
     totals = pd.DataFrame(rows)
     totals.to_csv(out / "totals.csv", index=False)
 
-    # 2. capacities and grid
     caps = [capacities(nets["2050_exp"], "2050")]
     grid = [transmission(nets["2050_exp"], "2050")]
     if "2025_nodr" in nets:
@@ -389,18 +324,15 @@ def main():
     pd.concat(caps).to_csv(out / "capacities.csv", index=False)
     pd.concat(grid).to_csv(out / "transmission.csv", index=False)
 
-    # check that ops runs really use the expansion capacities
     exp_g = nets["2050_exp"].generators.p_nom_opt
     for k in ["2050_nodr", "2050_dr"]:
         g = nets[k].generators.p_nom_opt.reindex(exp_g.index)
         print(f"  max |p_nom diff| exp vs {k}: {np.nanmax(np.abs(g - exp_g)):.3f} MW")
 
-    # 3. generation, curtailment, storage use
     ops = [k for k in nets if k != "2050_exp"]
     pd.concat([generation(nets[k], k) for k in ops]).to_csv(out / "generation.csv", index=False)
     pd.concat([storage_use(nets[k], k) for k in ops]).to_csv(out / "storage_use.csv", index=False)
 
-    # 4. prices
     stats, eu = zip(*[prices(nets[k], k) for k in ops])
     pd.concat(stats).to_csv(out / "prices_by_country.csv", index=False)
     eu = pd.concat(eu, axis=1)
@@ -408,7 +340,6 @@ def main():
     dur = pd.DataFrame({c: np.sort(eu[c].dropna().values)[::-1] for c in eu})
     dur.to_csv(out / "price_duration.csv", index_label="hour_rank")
 
-    # 5. DR
     dr_runs = [k for k in ["2050_dr", "2025_dr"] if k in nets]
     bc, bg, dist, sets_all = [], [], [], []
     for k in dr_runs:
@@ -424,7 +355,6 @@ def main():
     dist = pd.concat(dist)
     dist.to_csv(out / "dr_value_distribution.csv", index=False)
 
-    # 6. savings, same definition as Table tab:results
     sav = []
     for y in ["2050", "2025"]:
         if f"{y}_dr" not in nets:
@@ -448,7 +378,6 @@ def main():
     sav = pd.DataFrame(sav)
     sav.to_csv(out / "savings.csv", index=False)
 
-    # 7. one node, one period
     if "2050_dr" in nets:
         s = sets_all[0].groupby("bus").shifted_MWh.sum()
         node = a.node or s.idxmax()
