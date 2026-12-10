@@ -22,4 +22,4 @@ solving:
 load:
   demand_response:
     enable: true
-    group_by_shift: true    # 5 device groups, like the EU150 2025 DR runs
+    group_by_shift: true
