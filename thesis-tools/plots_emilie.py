@@ -16,6 +16,7 @@ Kjøringer som mangler blir hoppet over med en melding.
 import sys
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 sys.path.append(str(Path(__file__).parent))
@@ -34,7 +35,7 @@ COST_LEVELS = {
     "EU150_w13_plow_smid_g_c12.4_dr": 12.4,
     "EU150_w13_plow_smid_g_c49.6_dr": 49.6,
 }
-VALUE_LEVELS = {"0.5×": 6.2, "1× (mean)": 12.4, "4×": 49.6}
+VALUE_LEVELS = {"0.5×": 6.2, "1× (DR value)": 12.4, "4×": 49.6}
 
 
 def have(run, f="summary.csv"):
@@ -63,22 +64,44 @@ def dr_per_country():
     if BASE not in rows:
         return print("  mangler base, hopper over")
 
-    # Tabell: GWh og % i base, % i de andre casene
-    tab = pd.DataFrame({"Base [GWh]": rows[BASE].GWh, "Base [% of demand]": rows[BASE].pct})
-    for run, d in rows.items():
-        if run != BASE:
-            tab[f"{ps.CASE_LABELS[run]} [%]"] = d.pct
-    tab = tab.sort_values("Base [GWh]", ascending=False)
+    # Tabell: andel flyttet i base og ved 100 % deltakelse, og verdi per MWh i base
+    tab = pd.DataFrame({"Base [%]": rows[BASE].pct})
+    if EXTRA_COUNTRY_CASE in rows:
+        tab["100 % part. [%]"] = rows[EXTRA_COUNTRY_CASE].pct
+    f = Path(f"thesis-tools/dr_value_per_mwh_{BASE}.csv")
+    if f.exists():
+        v = pd.read_csv(f).groupby("country")[["value_EUR", "shifted_MWh"]].sum()
+        tab["Value [€/MWh]"] = v.value_EUR / v.shifted_MWh
+    else:
+        print(f"  mangler {f}, tabellen får ingen verdikolonne")
+    tab = tab.dropna(subset=["Base [%]"]).sort_values("Base [%]", ascending=False)
+    tab.index = ps.country_names(tab.index)
     tab.index.name = "Country"
-    ps.save_table(tab, "8_1_3_dr_per_country", caption="Shifted energy per country and case.",
-                  label="tab:dr_per_country", decimals=1)
+    ps.save_table(tab, "8_1_3_dr_per_country", label="tab:dr_per_country", decimals=1,
+                  caption="Shifted energy as share of national demand in the base case and with "
+                  "100 % participation, and average value per shifted MWh in the base case.")
 
     # Figur: % av etterspørsel, base + ett case
     fig_df = pd.DataFrame({BASE: rows[BASE].pct})
     if EXTRA_COUNTRY_CASE in rows:
         fig_df[EXTRA_COUNTRY_CASE] = rows[EXTRA_COUNTRY_CASE].pct
-    ax = ps.grouped_bar(fig_df.dropna(), ylabel="Shifted energy [% of demand]")
+    fig_df = fig_df.dropna().sort_values(BASE, ascending=False)
+    fig_df.index = ps.country_names(fig_df.index)
+    ax = ps.grouped_bar(fig_df, ylabel="Shifted energy [% of demand]", sort=False)
     ps.save_fig(ax.get_figure(), "8_1_3_dr_per_country", png=True)
+
+    # Figur: flyttet energi i TWh, base + ett case (sortert etter base)
+    abs_df = pd.DataFrame({BASE: rows[BASE].GWh / 1e3})
+    if EXTRA_COUNTRY_CASE in rows:
+        abs_df[EXTRA_COUNTRY_CASE] = rows[EXTRA_COUNTRY_CASE].GWh / 1e3
+    abs_df = abs_df.dropna().sort_values(BASE, ascending=False)
+    abs_df.index = ps.country_names(abs_df.index)
+    ax = ps.grouped_bar(abs_df, ylabel="Shifted energy [TWh]", sort=False)
+    ps.save_fig(ax.get_figure(), "8_1_3_dr_per_country_twh", png=True)
+
+    # Kart (base): farge = % av etterspørsel, sirkel = TWh flyttet
+    ax = ps.country_map(rows[BASE].pct, rows[BASE].GWh)
+    ps.save_fig(ax.get_figure(), "8_1_3_dr_per_country_map", png=True)
 
 
 # ------------------------------------------------------------------ 8.1.4
@@ -94,8 +117,15 @@ def dr_per_group():
     tab = tab.reindex([g for g in ps.DR_GROUP_COLORS if g in tab.index])
     tab.loc["Total"] = tab.sum()
     tab.index.name = "DR group [TWh]"
-    ps.save_table(tab.T, "8_1_4_dr_per_group", caption="Shifted energy per DR group and case [TWh].",
-                  label="tab:dr_per_group", decimals=2)
+    short = {"Wet appliances": "Wet", "Heating & hot water": "Heat/WH", "Cold & pumps": "Cold",
+             "EV": "EV", "Heat pump": "HP", "Total": "Total"}
+    tab = tab.T.rename(columns=short)
+    tab.index.name = "Case"
+    ps.save_table(tab, "8_1_4_dr_per_group", label="tab:dr_per_group",
+                  decimals=1, caption="Shifted energy per DR group and case [TWh]. Wet: washing "
+                  "machine, tumble dryer and dishwasher. Heat/WH: storage heater and water heater. "
+                  "Cold: refrigerator, freezer, air conditioning and circulation pump. "
+                  "HP: heat pump.")
 
     fig_df = pd.DataFrame({BASE: rows[BASE]})
     if EXTRA_GROUP_CASE in rows:
@@ -121,11 +151,28 @@ def market_prices():
     ax = ps.price_duration_curve(p_dr["EU"], p_no["EU"])
     ps.save_fig(ax.get_figure(), "8_1_5_price_duration_base", png=True)
 
+    # Zoom: de 500 dyreste og de 1000 billigste timene, der kurvene skiller seg mest
+    fig, (a1, a2) = ps.pair_fig()
+    n = len(p_dr["EU"])
+    srt_dr = np.sort(p_dr["EU"].values)[::-1]
+    srt_no = np.sort(p_no["EU"].values)[::-1]
+    for ax, (lo, hi), title in [(a1, (1, 500), "Most expensive 500 hours"),
+                                (a2, (n - 999, n), "Cheapest 1000 hours")]:
+        ps.price_duration_curve(p_dr["EU"], p_no["EU"], ax=ax)
+        ax.set_xlim(lo, hi)
+        win = np.r_[srt_dr[lo - 1:hi], srt_no[lo - 1:hi]]
+        pad = 0.05 * (win.max() - win.min())
+        ax.set_ylim(win.min() - pad, win.max() + pad)
+        ax.set_title(title)
+    a2.set_ylabel("")
+    a2.get_legend().remove()
+    ps.save_fig(fig, "8_1_5_price_duration_zoom", png=True)
+
     # To land: høyest og lavest DR-andel blant land med nok etterspørsel
     dem = read(BASE, "demand_country.csv", index_col=0).demand_MWh
     dr = read(BASE, "dr_country_group.csv").groupby("country").shifted_MWh.sum()
     share = (dr / dem)[dem > MIN_DEMAND_TWH * 1e6].dropna().sort_values()
-    pick = [share.index[-1], share.index[0]]
+    pick = ["DE", "FR"]
     fig, axes = ps.pair_fig()
     for ax, c in zip(axes, pick):
         sl = slice(*WEEK)
@@ -145,11 +192,12 @@ def market_prices():
     tab = pd.DataFrame({
         "Mean w/o DR": a["mean"], "Mean with DR": b["mean"],
         "Std w/o DR": a["std"], "Std with DR": b["std"],
-        "Top-100 h w/o DR": a.top100, "Top-100 h with DR": b.top100,
     })
-    tab.index.name = "Country [€/MWh]"
-    ps.save_table(tab, "8_1_5_price_stats", caption="Electricity price statistics with and "
-                  "without DR, base case. Top-100 h is the mean of the 100 most expensive hours.",
+    keep = ["DE", "FR", "GB", "ES", "IT", "NL", "PL", "IE", "RO", "BG", "GR", "CH", "NO", "SE", "EU"]
+    tab = tab.loc[[c for c in keep if c in tab.index]]
+    tab.index.name = "Country"
+    ps.save_table(tab, "8_1_5_price_stats", caption="Mean and standard deviation of hourly "
+                  "electricity prices with and without DR, base case [€/MWh].",
                   label="tab:price_stats", decimals=1)
 
 
@@ -159,7 +207,8 @@ def activation_cost():
     f = Path(f"thesis-tools/dr_value_per_mwh_{BASE}.csv")
     if f.exists():
         v = pd.read_csv(f)
-        ax = ps.histogram_with_levels(v.value_per_MWh, v.shifted_MWh, VALUE_LEVELS)
+        ax = ps.histogram_with_levels(v.value_per_MWh, v.shifted_MWh, VALUE_LEVELS,
+                                      xlabel="Hourly price difference [€/MWh]")
         ps.save_fig(ax.get_figure(), "8_1_8_value_per_mwh_hist", png=True)
     else:
         print(f"  mangler {f} (kjør dr_value_per_mwh.py på base), hopper over histogram")
@@ -183,11 +232,15 @@ def activation_cost():
     if not rows:
         return
     tab = pd.DataFrame(rows).sort_values("Activation cost [€/MWh]")
-    ps.save_table(tab, "8_1_8_activation_cost", caption="Results per activation cost level.",
-                  label="tab:activation_cost", index=False,
-                  decimals={"Activation cost [€/MWh]": 1, "Saving excl. activation [M€]": 1,
-                            "Activation payments [M€]": 1, "Net saving [M€]": 1,
-                            "Net saving [%]": 2, "Shifted [TWh]": 2})
+    short = {"Activation cost [€/MWh]": "Cost [€/MWh]", "Saving excl. activation [M€]": "Gross [M€]",
+             "Activation payments [M€]": "Paid [M€]", "Net saving [M€]": "Net [M€]",
+             "Net saving [%]": "Net [%]", "Shifted [TWh]": "Shifted [TWh]"}
+    ps.save_table(tab.rename(columns=short), "8_1_8_activation_cost", label="tab:activation_cost",
+                  index=False, caption="Results per activation cost level. Gross is the saving "
+                  "before activation payments, Paid is the activation cost paid, and Net is the "
+                  "saving after activation payments.",
+                  decimals={"Cost [€/MWh]": 1, "Gross [M€]": 1, "Paid [M€]": 1, "Net [M€]": 1,
+                            "Net [%]": 2, "Shifted [TWh]": 1})
 
     fig, (a1, a2) = ps.pair_fig()
     x = range(len(tab))
