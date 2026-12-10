@@ -5406,6 +5406,18 @@
               "description": "To avoid too small values in the renewables` per-unit availability time series values below this threshold are set to zero.",
               "type": "number"
             },
+            "fix_capacities_from": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Path to a solved network whose optimal capacities (p_nom_opt, e_nom_opt, s_nom_opt) are fixed before solving, so only dispatch is optimised. Components not in that network (e.g. demand response) are left untouched."
+            },
             "load_shedding": {
               "description": "Configuration for `solving.options.load_shedding` settings.",
               "properties": {
@@ -8176,6 +8188,18 @@
           "description": "To avoid too small values in the renewables` per-unit availability time series values below this threshold are set to zero.",
           "type": "number"
         },
+        "fix_capacities_from": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Path to a solved network whose optimal capacities (p_nom_opt, e_nom_opt, s_nom_opt) are fixed before solving, so only dispatch is optimised. Components not in that network (e.g. demand response) are left untouched."
+        },
         "load_shedding": {
           "description": "Configuration for `solving.options.load_shedding` settings.",
           "properties": {
@@ -10740,6 +10764,18 @@
           "default": false,
           "description": "To specify a fixed year for the load time series that deviates from the snapshots' year."
         },
+        "demand_file": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Path to a pre-built clustered demand file (same format as resources/electricity_demand.nc: time x bus, MW) used instead of the PyPSA-Eur demand, e.g. a 2050 demand. Bus names must match the clustered network."
+        },
         "supplement_synthetic": {
           "default": true,
           "description": "Whether to supplement missing data for selected time period should be supplemented by synthetic data from `Zenodo <https://zenodo.org/records/10820928>`_.",
@@ -12824,6 +12860,18 @@
               "default": 0.01,
               "description": "To avoid too small values in the renewables` per-unit availability time series values below this threshold are set to zero.",
               "type": "number"
+            },
+            "fix_capacities_from": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Path to a solved network whose optimal capacities (p_nom_opt, e_nom_opt, s_nom_opt) are fixed before solving, so only dispatch is optimised. Components not in that network (e.g. demand response) are left untouched."
             },
             "load_shedding": {
               "description": "Configuration for `solving.options.load_shedding` settings.",
