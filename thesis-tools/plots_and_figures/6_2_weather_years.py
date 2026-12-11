@@ -1,21 +1,16 @@
 #!/usr/bin/env python
-"""Figure and table for the weather years (Section 6.2)."""
-
-import sys
-from pathlib import Path
+"""Figure and table for Section 6.2: available wind and solar energy in the three weather years."""
 
 import pandas as pd
-
-sys.path.append(str(Path(__file__).parent))
-import plot_style as ps  # noqa: E402
+from _common import TOOLS, ps
 
 VRE = ["onwind", "offwind-ac", "offwind-dc", "offwind-float", "solar", "solar-hsat"]
 LABELS = {2010: "2010 (low wind)", 2013: "2013 (normal wind)", 2020: "2020 (high wind)"}
-DATA = Path(__file__).parent / "data" / "weather_years"
+DATA = TOOLS / "data" / "weather_years"
 
 
-def plot():
-    ps.apply_style()
+def main():
+    print("6.2 weather years")
     m = pd.read_csv(DATA / "available_monthly.csv")
     m["total"] = m[[c for c in VRE if c in m.columns]].sum(axis=1)
     tab = m.pivot(index="month", columns="year", values="total")
@@ -67,4 +62,5 @@ def plot():
 
 
 if __name__ == "__main__":
-    plot()
+    ps.apply_style()
+    main()
