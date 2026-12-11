@@ -23,11 +23,6 @@ def load_sheet(xlsx: pd.ExcelFile, sheet_name: str, index_col: str) -> pd.DataFr
 
 
 def pick(df: pd.DataFrame, *labels: str) -> pd.Series:
-    """
-    Return the first row label that exists. The BFE file renamed some rows
-    between editions (e.g. 'Total Endenergieverbrauch' -> 'Total'), so older
-    and newer names are both accepted.
-    """
     for label in labels:
         if label in df.index:
             return df.loc[label]
@@ -35,7 +30,6 @@ def pick(df: pd.DataFrame, *labels: str) -> pd.Series:
 
 
 def pick_sum(df: pd.DataFrame, *labels: str) -> pd.Series:
-    """Sum of several rows (used where one row was split into two)."""
     missing = [label for label in labels if label not in df.index]
     if missing:
         raise KeyError(f"{missing} not found. Available rows: {list(df.index)}")
@@ -67,8 +61,6 @@ if __name__ == "__main__":
 
     tab38 = load_sheet(xlsx, "Tabelle38", index_col="Verkehrsträger")
 
-    # residential cooking: old file had one row "Kochen / Geschirrspüler",
-    # the 2000-2025 edition splits it into "Kochen" and "Geschirrspüler"
     if "Kochen / Geschirrspüler" in tab17.index:
         residential_cooking = tab17.loc["Kochen / Geschirrspüler"]
     else:
@@ -107,7 +99,6 @@ if __name__ == "__main__":
     df.columns.name = None
     df.index = pd.MultiIndex.from_product([["CH"], df.index], names=["country", "year"])
 
-    # convert PJ/a to TWh/a
     df /= 3.6
 
     df.to_csv(snakemake.output.csv)

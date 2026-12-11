@@ -3,10 +3,10 @@
 # Zenodo: https://doi.org/10.5281/zenodo.7871106
 
 retrieve:
-  enable: true               # download missing files from Zenodo
+  enable: true               
   zenodo_record: 7871106
-  data_dir: data/oreilly     # where raw Zenodo files are stored
-  extra_files:               # downloaded in addition to the device files
+  data_dir: data/oreilly     
+  extra_files:               
   - metaData.Full_potential.xlsx
   - participation_rates_country.csv
 
@@ -28,21 +28,12 @@ years: [2025, 2030, 2040, 2050]
 # Quote the codes, e.g. ["NO", "SE", "DK"] - unquoted NO means "false" in YAML.
 countries: []
 
-# Which time series to write per device:
-#   load          hourly load = maximum possible reduction   (d_ files)
-#   capacity      maximum capacity                           (p_ files)
-#   max_increase  capacity - load = maximum possible increase
 variables: [load, capacity, max_increase]
 
-# Participation rates: scale the theoretical potential to the achievable
-# potential (share of households willing to take part, per country).
-participation: #if true, then the participation rates are applied, if false then everyone is participating, (theoretical scenario)
+
+participation: #if true, then the participation rates are applied, if false then everyone is participating
   apply: true
-  file: participation_rates_country.csv   # in retrieve.data_dir
-  # Which column of the file applies to each device.
-  # Checked against the authors' acheivable_NUTS2_summary.csv:
-  #   AC, CP, DW, EV reproduce it exactly (note: CP uses the SH column).
-  # FR, RF, TD, WM, WH, SH follow the column names.
+  file: participation_rates_country.csv   
   device_groups:
     AC: AC
     CP: SH
@@ -56,8 +47,7 @@ participation: #if true, then the participation rates are applied, if false then
     SH: SH
     HP: SH
 
-# Optional CSV with columns nutscode,bus[,weight] to aggregate NUTS2 regions
-# to PyPSA-Eur buses. Leave null to keep NUTS2 columns.
+# Leave null to keep NUTS2 columns.
 nuts_to_bus:
 
 output:
